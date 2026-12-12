@@ -15,6 +15,13 @@ jobs:
   windows:
     uses: ./.github/workflows/ci-windows.yml
     with:
+      azure_signing_account: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+      azure_signing_cert_profile: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+      azure_signing_endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
       publish_release: 'false'
       release_commit: ${{ github.sha }}
       release_version: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v2026.12.12' }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
