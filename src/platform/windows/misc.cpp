@@ -1929,23 +1929,36 @@ namespace platf {
     constexpr auto TABLET_TIP_REG_PATH = L"Software\\Microsoft\\TabletTip\\1.7";
 
     void with_active_user_hkcu(const std::function<void(HKEY)> &fn) {
-      HANDLE user_token = retrieve_users_token(false);
-      if (user_token) {
-        auto close_token = util::fail_guard([user_token]() {
-          CloseHandle(user_token);
-        });
-        impersonate_current_user(user_token, [&]() {
-          HKEY user_hkcu = nullptr;
-          if (RegOpenCurrentUser(KEY_READ | KEY_WRITE, &user_hkcu) == ERROR_SUCCESS) {
-            fn(user_hkcu);
-            RegCloseKey(user_hkcu);
-          } else {
-            fn(HKEY_CURRENT_USER);
+      if (is_running_as_system()) {
+        HANDLE user_token = retrieve_users_token(false);
+        if (user_token) {
+          auto close_token = util::fail_guard([user_token]() {
+            CloseHandle(user_token);
+          });
+
+          DWORD sid_len = 0;
+          GetTokenInformation(user_token, TokenUser, nullptr, 0, &sid_len);
+          if (sid_len > 0) {
+            std::vector<BYTE> buffer(sid_len);
+            if (GetTokenInformation(user_token, TokenUser, buffer.data(), sid_len, &sid_len)) {
+              auto *token_user = reinterpret_cast<TOKEN_USER *>(buffer.data());
+              LPWSTR sid_str = nullptr;
+              if (ConvertSidToStringSidW(token_user->User.Sid, &sid_str)) {
+                auto free_sid = util::fail_guard([sid_str]() {
+                  LocalFree(sid_str);
+                });
+                HKEY user_hive = nullptr;
+                if (RegOpenKeyExW(HKEY_USERS, sid_str, 0, KEY_READ | KEY_WRITE, &user_hive) == ERROR_SUCCESS) {
+                  fn(user_hive);
+                  RegCloseKey(user_hive);
+                  return;
+                }
+              }
+            }
           }
-        });
-      } else {
-        fn(HKEY_CURRENT_USER);
+        }
       }
+      fn(HKEY_CURRENT_USER);
     }
 
     reg_dword_backup_t read_dword_value(HKEY key, const wchar_t *name) {
@@ -2003,8 +2016,10 @@ namespace platf {
       }
 
       DWORD one = 1;
+      DWORD two = 2;  // Windows 11: 0 = Never, 1 = When no keyboard attached, 2 = Always
       RegSetValueExW(key, L"EnableDesktopModeAutoInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&one), sizeof(one));
-      RegSetValueExW(key, L"TouchKeyboardTapInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&one), sizeof(one));
+      RegSetValueExW(key, L"TouchKeyboardTapInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&two), sizeof(two));
+      BOOST_LOG(info) << "Enabled Windows touch keyboard auto-invoke (Always)"sv;
     });
 
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(TABLET_TIP_REG_PATH), SMTO_ABORTIFHUNG, 500, nullptr);
@@ -2029,6 +2044,7 @@ namespace platf {
 
       write_or_restore_dword(key, L"EnableDesktopModeAutoInvoke", state.desktop_auto_invoke);
       write_or_restore_dword(key, L"TouchKeyboardTapInvoke", state.tap_invoke);
+      BOOST_LOG(info) << "Restored original Windows touch keyboard auto-invoke settings"sv;
     });
 
     state.active = false;
