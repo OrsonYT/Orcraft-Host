@@ -1615,6 +1615,26 @@ namespace nvhttp {
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
     display_device::revert_configuration();
+    platf::restore_touch_keyboard_auto_invoke();
+  }
+
+  void touchkeyboard(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+
+    pt::ptree tree;
+    auto g = util::fail_guard([&tree, &response]() {
+      std::ostringstream data;
+      pt::write_xml(data, tree);
+      response->write(data.str());
+      response->close_connection_after_response = true;
+    });
+
+    auto args = request->parse_query_string();
+    auto it = args.find("enabled");
+    bool enabled = (it != args.end() && (it->second == "1" || it->second == "true"));
+    platf::set_touch_keyboard_auto_invoke(enabled);
+
+    tree.put("root.<xmlattr>.status_code", 200);
   }
 
   /**
@@ -1778,6 +1798,7 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
+    https_server.resource["^/orcraft/touchkeyboard$"]["GET"] = touchkeyboard;
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

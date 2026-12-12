@@ -1907,4 +1907,131 @@ namespace platf {
   std::string resolve_render_device() {
     return {};
   }
+
+  namespace {
+    struct reg_dword_backup_t {
+      bool existed = false;
+      DWORD value = 0;
+    };
+
+    struct touch_keyboard_state_t {
+      std::mutex mutex;
+      bool active = false;
+      reg_dword_backup_t desktop_auto_invoke;
+      reg_dword_backup_t tap_invoke;
+    };
+
+    touch_keyboard_state_t &touch_keyboard_state() {
+      static touch_keyboard_state_t state;
+      return state;
+    }
+
+    constexpr auto TABLET_TIP_REG_PATH = L"Software\\Microsoft\\TabletTip\\1.7";
+
+    void with_active_user_hkcu(const std::function<void(HKEY)> &fn) {
+      HANDLE user_token = retrieve_users_token(false);
+      if (user_token) {
+        auto close_token = util::fail_guard([user_token]() {
+          CloseHandle(user_token);
+        });
+        impersonate_current_user(user_token, [&]() {
+          HKEY user_hkcu = nullptr;
+          if (RegOpenCurrentUser(KEY_READ | KEY_WRITE, &user_hkcu) == ERROR_SUCCESS) {
+            fn(user_hkcu);
+            RegCloseKey(user_hkcu);
+          } else {
+            fn(HKEY_CURRENT_USER);
+          }
+        });
+      } else {
+        fn(HKEY_CURRENT_USER);
+      }
+    }
+
+    reg_dword_backup_t read_dword_value(HKEY key, const wchar_t *name) {
+      reg_dword_backup_t out;
+      DWORD type = 0;
+      DWORD data = 0;
+      DWORD size = sizeof(data);
+      if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(&data), &size) == ERROR_SUCCESS && type == REG_DWORD) {
+        out.existed = true;
+        out.value = data;
+      }
+      return out;
+    }
+
+    void write_or_restore_dword(HKEY key, const wchar_t *name, const reg_dword_backup_t &backup) {
+      if (backup.existed) {
+        RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE *>(&backup.value), sizeof(backup.value));
+      } else {
+        RegDeleteValueW(key, name);
+      }
+    }
+
+    struct touch_keyboard_shutdown_guard_t {
+      ~touch_keyboard_shutdown_guard_t() {
+        restore_touch_keyboard_auto_invoke();
+      }
+    };
+
+    touch_keyboard_shutdown_guard_t g_touch_keyboard_shutdown_guard;
+  }  // namespace
+
+  void set_touch_keyboard_auto_invoke(bool enabled) {
+    if (!enabled) {
+      restore_touch_keyboard_auto_invoke();
+      return;
+    }
+
+    auto &state = touch_keyboard_state();
+    std::lock_guard lg {state.mutex};
+
+    with_active_user_hkcu([&](HKEY root) {
+      HKEY key = nullptr;
+      if (RegCreateKeyExW(root, TABLET_TIP_REG_PATH, 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+        BOOST_LOG(warning) << "Failed to open TabletTip registry key for touch keyboard auto-invoke"sv;
+        return;
+      }
+      auto close_key = util::fail_guard([key]() {
+        RegCloseKey(key);
+      });
+
+      if (!state.active) {
+        state.desktop_auto_invoke = read_dword_value(key, L"EnableDesktopModeAutoInvoke");
+        state.tap_invoke = read_dword_value(key, L"TouchKeyboardTapInvoke");
+        state.active = true;
+      }
+
+      DWORD one = 1;
+      RegSetValueExW(key, L"EnableDesktopModeAutoInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&one), sizeof(one));
+      RegSetValueExW(key, L"TouchKeyboardTapInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&one), sizeof(one));
+    });
+
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(TABLET_TIP_REG_PATH), SMTO_ABORTIFHUNG, 500, nullptr);
+  }
+
+  void restore_touch_keyboard_auto_invoke() {
+    auto &state = touch_keyboard_state();
+    std::lock_guard lg {state.mutex};
+
+    if (!state.active) {
+      return;
+    }
+
+    with_active_user_hkcu([&](HKEY root) {
+      HKEY key = nullptr;
+      if (RegOpenKeyExW(root, TABLET_TIP_REG_PATH, 0, KEY_READ | KEY_WRITE, &key) != ERROR_SUCCESS) {
+        return;
+      }
+      auto close_key = util::fail_guard([key]() {
+        RegCloseKey(key);
+      });
+
+      write_or_restore_dword(key, L"EnableDesktopModeAutoInvoke", state.desktop_auto_invoke);
+      write_or_restore_dword(key, L"TouchKeyboardTapInvoke", state.tap_invoke);
+    });
+
+    state.active = false;
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(TABLET_TIP_REG_PATH), SMTO_ABORTIFHUNG, 500, nullptr);
+  }
 }  // namespace platf

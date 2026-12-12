@@ -1492,4 +1492,15 @@ namespace platf {
    */
   void drop_elevated_privileges(bool all_caps);
 
+  /**
+   * @brief Enable or disable automatic invocation of the Windows touch keyboard in touch mode.
+   * @param enabled True to enable touch keyboard auto-invoke, false to restore original system state.
+   */
+  void set_touch_keyboard_auto_invoke(bool enabled);
+
+  /**
+   * @brief Restore the original Windows touch keyboard auto-invoke registry state if modified.
+   */
+  void restore_touch_keyboard_auto_invoke();
+
 }  // namespace platf

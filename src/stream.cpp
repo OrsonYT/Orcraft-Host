@@ -2357,6 +2357,7 @@ namespace stream {
       }
 
       session.shutdown_event->raise(true);
+      platf::restore_touch_keyboard_auto_invoke();
     }
 
     /**
