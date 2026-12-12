@@ -1981,6 +1981,49 @@ namespace platf {
       }
     }
 
+    void notify_windows_touch_keyboard_wnf(DWORD tap_invoke_value) {
+      if (is_running_as_system()) {
+        HANDLE user_token = retrieve_users_token(false);
+        if (user_token) {
+          auto close_token = util::fail_guard([user_token]() {
+            CloseHandle(user_token);
+          });
+
+          wchar_t exe_path[MAX_PATH] = {};
+          DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+          if (len > 0 && len < MAX_PATH) {
+            std::wstring cmd_line = L"\"" + std::wstring(exe_path) + L"\" --orcraft-wnf-touchkb " + std::to_wstring(tap_invoke_value);
+            STARTUPINFOW si {};
+            si.cb = sizeof(si);
+            si.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
+            PROCESS_INFORMATION pi {};
+            if (CreateProcessAsUserW(
+                  user_token,
+                  exe_path,
+                  cmd_line.data(),
+                  nullptr,
+                  nullptr,
+                  FALSE,
+                  CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS,
+                  nullptr,
+                  nullptr,
+                  &si,
+                  &pi
+                )) {
+              WaitForSingleObject(pi.hProcess, 2000);
+              CloseHandle(pi.hProcess);
+              CloseHandle(pi.hThread);
+              return;
+            } else {
+              BOOST_LOG(warning) << "CreateProcessAsUserW for WNF touch keyboard notification failed: "sv << GetLastError();
+            }
+          }
+        }
+      }
+
+      publish_touch_keyboard_wnf_in_current_session(static_cast<uint32_t>(tap_invoke_value));
+    }
+
     struct touch_keyboard_shutdown_guard_t {
       ~touch_keyboard_shutdown_guard_t() {
         restore_touch_keyboard_auto_invoke();
@@ -1990,14 +2033,49 @@ namespace platf {
     touch_keyboard_shutdown_guard_t g_touch_keyboard_shutdown_guard;
   }  // namespace
 
-  void set_touch_keyboard_auto_invoke(bool enabled) {
-    if (!enabled) {
-      restore_touch_keyboard_auto_invoke();
-      return;
+  void publish_touch_keyboard_wnf_in_current_session(uint32_t value) {
+    // Exact session-scoped WNF state name used by Windows 11 SettingsHandlers_Keyboard.dll
+    // to notify TextInputManagementService / twinui.pcshell.dll of TouchKeyboardTapInvoke changes.
+    constexpr uint64_t WNF_TKBN_TAP_INVOKE = 0x0f840539a3bcb035ULL;
+    using RtlPublishWnfStateData_t = long(__stdcall *)(uint64_t, const void *, const void *, unsigned long, const void *);
+    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
+      if (auto fn = reinterpret_cast<RtlPublishWnfStateData_t>(GetProcAddress(ntdll, "RtlPublishWnfStateData"))) {
+        fn(WNF_TKBN_TAP_INVOKE, nullptr, &value, sizeof(value), nullptr);
+      }
     }
+  }
 
+  void set_touch_keyboard_auto_invoke(bool enabled) {
     auto &state = touch_keyboard_state();
     std::lock_guard lg {state.mutex};
+
+    if (!enabled) {
+      DWORD target_val = 0;
+      with_active_user_hkcu([&](HKEY root) {
+        HKEY key = nullptr;
+        if (RegOpenKeyExW(root, TABLET_TIP_REG_PATH, 0, KEY_READ | KEY_WRITE, &key) != ERROR_SUCCESS) {
+          return;
+        }
+        auto close_key = util::fail_guard([key]() {
+          RegCloseKey(key);
+        });
+
+        if (state.active && !(state.tap_invoke.existed && state.tap_invoke.value == 2)) {
+          write_or_restore_dword(key, L"EnableDesktopModeAutoInvoke", state.desktop_auto_invoke);
+          write_or_restore_dword(key, L"TouchKeyboardTapInvoke", state.tap_invoke);
+          target_val = state.tap_invoke.existed ? state.tap_invoke.value : 1;
+        } else {
+          DWORD zero = 0;
+          RegSetValueExW(key, L"TouchKeyboardTapInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&zero), sizeof(zero));
+          target_val = 0;
+        }
+        BOOST_LOG(info) << "Disabled Windows touch keyboard auto-invoke (value="sv << target_val << ")"sv;
+      });
+
+      state.active = false;
+      notify_windows_touch_keyboard_wnf(target_val);
+      return;
+    }
 
     with_active_user_hkcu([&](HKEY root) {
       HKEY key = nullptr;
@@ -2022,7 +2100,7 @@ namespace platf {
       BOOST_LOG(info) << "Enabled Windows touch keyboard auto-invoke (Always)"sv;
     });
 
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(TABLET_TIP_REG_PATH), SMTO_ABORTIFHUNG, 500, nullptr);
+    notify_windows_touch_keyboard_wnf(2);
   }
 
   void restore_touch_keyboard_auto_invoke() {
@@ -2033,6 +2111,7 @@ namespace platf {
       return;
     }
 
+    DWORD target_val = 0;
     with_active_user_hkcu([&](HKEY root) {
       HKEY key = nullptr;
       if (RegOpenKeyExW(root, TABLET_TIP_REG_PATH, 0, KEY_READ | KEY_WRITE, &key) != ERROR_SUCCESS) {
@@ -2042,12 +2121,19 @@ namespace platf {
         RegCloseKey(key);
       });
 
-      write_or_restore_dword(key, L"EnableDesktopModeAutoInvoke", state.desktop_auto_invoke);
-      write_or_restore_dword(key, L"TouchKeyboardTapInvoke", state.tap_invoke);
-      BOOST_LOG(info) << "Restored original Windows touch keyboard auto-invoke settings"sv;
+      if (state.tap_invoke.existed && state.tap_invoke.value == 2) {
+        DWORD zero = 0;
+        RegSetValueExW(key, L"TouchKeyboardTapInvoke", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&zero), sizeof(zero));
+        target_val = 0;
+      } else {
+        write_or_restore_dword(key, L"EnableDesktopModeAutoInvoke", state.desktop_auto_invoke);
+        write_or_restore_dword(key, L"TouchKeyboardTapInvoke", state.tap_invoke);
+        target_val = state.tap_invoke.existed ? state.tap_invoke.value : 1;
+      }
+      BOOST_LOG(info) << "Restored original Windows touch keyboard auto-invoke settings (value="sv << target_val << ")"sv;
     });
 
     state.active = false;
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(TABLET_TIP_REG_PATH), SMTO_ABORTIFHUNG, 500, nullptr);
+    notify_windows_touch_keyboard_wnf(target_val);
   }
 }  // namespace platf

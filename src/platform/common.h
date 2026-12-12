@@ -1503,4 +1503,12 @@ namespace platf {
    */
   void restore_touch_keyboard_auto_invoke();
 
+#ifdef _WIN32
+  /**
+   * @brief Publish the Windows 11 touch keyboard tap-invoke WNF state in the current interactive session.
+   * @param value 0 = Never, 1 = When no keyboard attached, 2 = Always.
+   */
+  void publish_touch_keyboard_wnf_in_current_session(uint32_t value);
+#endif
+
 }  // namespace platf

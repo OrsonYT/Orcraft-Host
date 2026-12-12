@@ -6,10 +6,12 @@
 #include <cerrno>
 #include <codecvt>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <string_view>
 
 // platform includes
 #ifdef __APPLE__
@@ -179,6 +181,12 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event) 
  * @return Process or platform callback exit code.
  */
 int main(int argc, char *argv[]) {
+#ifdef _WIN32
+  if (argc == 3 && std::string_view(argv[1]) == "--orcraft-wnf-touchkb") {
+    platf::publish_touch_keyboard_wnf_in_current_session(static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
+    return 0;
+  }
+#endif
 #ifdef __linux__
   const bool privileged_execution = getauxval(AT_SECURE) != 0 || platf::has_elevated_privileges(true);
   if (privileged_execution && !platf::sanitize_process_environment()) {
