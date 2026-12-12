@@ -499,7 +499,7 @@
     "permissions_missing_title": "Sunshine needs permissions",
     "permissions_missing_desc": "Grant the missing access to enable streaming and input. Sunshine restarts after it detects all required access.",
     "permissions_review": "Review Permissions",
-    "description": "Sunshine is a self-hosted game stream host for Moonlight.",
+    "description": "Orcraft Host is a self-hosted game stream host based on Sunshine, built for Orcraft Streaming (based on Moonlight).",
     "download": "Download",
     "choose_gamepad_driver": "Choose Gamepad Backend",
     "fix_now": "Fix Now",
@@ -533,7 +533,7 @@
     "virtualhid_outdated_desc": "The installed libvirtualhid driver version (v{version}) is not supported. Supported versions: {supported_versions}.",
     "virtualhid_outdated_title": "libvirtualhid Driver Outdated",
     "virtualhid_required_desc": "Virtual HID Broker is selected, but it is not installed. Install it and activate a paid license, or choose a different gamepad driver in Input configuration.",
-    "welcome": "Hello, Sunshine!"
+    "welcome": "Welcome to Orcraft Host!"
   },
   "navbar": {
     "applications": "Applications",

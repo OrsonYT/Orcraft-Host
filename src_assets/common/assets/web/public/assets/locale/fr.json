@@ -488,7 +488,7 @@
     "permissions_missing_title": "Sunshine a besoin d'autorisations",
     "permissions_missing_desc": "Accorder l'accès manquant pour activer le streaming et l'entrée. Sunshine redémarre après avoir détecté tous les accès requis.",
     "permissions_review": "Autorisations de révision",
-    "description": "Sunshine est un serveur de streaming auto-hébergé pour Moonlight.",
+    "description": "Orcraft Host est un serveur de streaming auto-hébergé basé sur Sunshine, conçu pour Orcraft Streaming (basé sur Moonlight).",
     "download": "Télécharger",
     "choose_gamepad_driver": "Choisir les pilotes de la manette",
     "fix_now": "Corriger maintenant",
@@ -522,7 +522,7 @@
     "virtualhid_outdated_desc": "La version du pilote libvirtualhid installée (v{version}) n'est pas prise en charge. Versions supportées : {supported_versions}.",
     "virtualhid_outdated_title": "Pilote libvirtualhid obsolète",
     "virtualhid_required_desc": "Virtual HID Driver est sélectionné, mais il n'est pas installé. Installez-le et activez une licence payante, ou choisissez un pilote de manette différent dans la configuration d'entrée.",
-    "welcome": "Bonjour, Sunshine !"
+    "welcome": "Bienvenue sur Orcraft Host !"
   },
   "navbar": {
     "applications": "Applications",
