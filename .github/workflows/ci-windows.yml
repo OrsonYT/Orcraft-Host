@@ -51,7 +51,6 @@ env:
 jobs:
   build_windows:
     name: ${{ matrix.name }}
-    if: inputs.fast_build != true || matrix.name == 'Windows-AMD64' || startsWith(github.ref, 'refs/tags/')
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -61,17 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows-AMD64
-            os: windows-2022
-            arch: x86_64
-            msystem: ucrt64
-            toolchain: ucrt-x86_64
-          - name: Windows-ARM64
-            os: windows-11-arm
-            arch: aarch64
-            msystem: clangarm64
-            toolchain: clang-aarch64
+        include: ${{ fromJson((inputs.fast_build && !startsWith(github.ref, 'refs/tags/')) && '[{"name":"Windows-AMD64","os":"windows-2022","arch":"x86_64","msystem":"ucrt64","toolchain":"ucrt-x86_64"}]' || '[{"name":"Windows-AMD64","os":"windows-2022","arch":"x86_64","msystem":"ucrt64","toolchain":"ucrt-x86_64"},{"name":"Windows-ARM64","os":"windows-11-arm","arch":"aarch64","msystem":"clangarm64","toolchain":"clang-aarch64"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

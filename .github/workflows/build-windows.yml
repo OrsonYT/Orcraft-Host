@@ -16,8 +16,6 @@ on:
       - 'third-party/**'
       - '.github/workflows/build-windows.yml'
       - '.github/workflows/ci-windows.yml'
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 jobs:
