@@ -1724,13 +1724,6 @@ namespace nvhttp {
     tree.put("root.token", token);
   }
 
-  void orcraft_cam_frame(resp_https_t response, req_https_t request) {
-    std::string body = request->content.string();
-    bool ok = platf::push_orcraft_camera_frame(body);
-    response->write(ok ? SimpleWeb::StatusCode::success_ok : SimpleWeb::StatusCode::server_error_service_unavailable, ok ? "OK" : "ERR");
-    response->close_connection_after_response = true;
-  }
-
   void orcraft_cam(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
     pt::ptree tree;
