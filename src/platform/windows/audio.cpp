@@ -1649,7 +1649,12 @@ namespace platf {
     }
 
     extern void brand_orcraft_audio_devices();
-    brand_orcraft_audio_devices();
+    std::thread([]() {
+      try {
+        brand_orcraft_audio_devices();
+      } catch (...) {
+      }
+    }).detach();
 
     return co_init;
   }
