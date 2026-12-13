@@ -785,7 +785,7 @@
           this.version = new SunshineVersion(null, r.version);
         });
 
-      fetch("https://api.github.com/repos/OrsonYT/Sunshine/releases/latest")
+      fetch("https://api.github.com/repos/OrsonYT/Orcraft-Host/releases/latest")
         .then((r) => r.json())
         .then((r) => this.githubVersion = new SunshineVersion(r, null))
         .catch((e) => console.error(e));

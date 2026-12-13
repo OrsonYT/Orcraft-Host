@@ -1,10 +1,10 @@
 <div align="center">
   <img src="sunshine.svg" alt="Orcraft Host" width="160" />
   <h1>Orcraft Host</h1>
-  <p><strong>Serveur de streaming auto-hébergé basé sur <a href="https://github.com/LizardByte/Sunshine">Sunshine</a>, conçu pour l'écosystème <a href="https://github.com/OrsonYT/moonlight-qt">Orcraft Streaming</a> (basé sur <a href="https://moonlight-stream.org/">Moonlight</a>).</strong></p>
+  <p><strong>Serveur de streaming auto-hébergé basé sur <a href="https://github.com/LizardByte/Sunshine">Sunshine</a>, conçu pour l'écosystème <a href="https://github.com/OrsonYT/Orcraft-Streaming-Desktop">Orcraft Streaming</a> (basé sur <a href="https://moonlight-stream.org/">Moonlight</a>).</strong></p>
   <p>
-    <a href="https://github.com/OrsonYT/Sunshine/actions/workflows/build-windows.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/OrsonYT/Sunshine/build-windows.yml?branch=master&label=Windows%20Build&style=for-the-badge" alt="Build Windows">
+    <a href="https://github.com/OrsonYT/Orcraft-Host/actions/workflows/build-windows.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/OrsonYT/Orcraft-Host/build-windows.yml?branch=master&label=Windows%20Build&style=for-the-badge" alt="Build Windows">
     </a>
   </p>
 </div>
@@ -15,10 +15,10 @@
 
 | Projet | Plateforme | Dépôt GitHub | Basé sur |
 | :--- | :--- | :--- | :--- |
-| **Orcraft Host** *(ce dépôt)* | Serveur hôte (Windows) | [`OrsonYT/Sunshine`](https://github.com/OrsonYT/Sunshine) | [LizardByte / Sunshine](https://github.com/LizardByte/Sunshine) |
-| **Orcraft Streaming Desktop** | Windows, macOS, Linux | [`OrsonYT/moonlight-qt`](https://github.com/OrsonYT/moonlight-qt) | [Moonlight PC (`moonlight-qt`)](https://github.com/moonlight-stream/moonlight-qt) |
-| **Orcraft Streaming Android** | Android | [`OrsonYT/moonlight-android`](https://github.com/OrsonYT/moonlight-android) | [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) |
-| **Orcraft Streaming iOS** | iOS / iPadOS | [`OrsonYT/moonlight-ios`](https://github.com/OrsonYT/moonlight-ios) | [Moonlight iOS](https://github.com/moonlight-stream/moonlight-ios) |
+| **Orcraft Host** *(ce dépôt)* | Serveur hôte (Windows) | [`OrsonYT/Orcraft-Host`](https://github.com/OrsonYT/Orcraft-Host) | [LizardByte / Sunshine](https://github.com/LizardByte/Sunshine) |
+| **Orcraft Streaming Desktop** | Windows, macOS, Linux | [`OrsonYT/Orcraft-Streaming-Desktop`](https://github.com/OrsonYT/Orcraft-Streaming-Desktop) | [Moonlight PC (`moonlight-qt`)](https://github.com/moonlight-stream/moonlight-qt) |
+| **Orcraft Streaming Android** | Android | [`OrsonYT/Orcraft-Streaming-Android`](https://github.com/OrsonYT/Orcraft-Streaming-Android) | [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) |
+| **Orcraft Streaming iOS** | iOS / iPadOS | [`OrsonYT/Orcraft-Streaming-iOS`](https://github.com/OrsonYT/Orcraft-Streaming-iOS) | [Moonlight iOS](https://github.com/moonlight-stream/moonlight-ios) |
 
 ---
 
@@ -37,7 +37,7 @@ Par rapport à Sunshine officiel, **Orcraft Host** apporte :
 
 ### 🎨 Interface Web, Tray Windows & Mises à jour Orcraft
 - Branding **Orcraft Host** dans l'interface web (titre, barre de navigation, accueil FR/EN) et dans la zone de notification Windows (**« Open Orcraft Host »**).
-- Vérification des mises à jour automatiques pointée vers les releases GitHub de [`OrsonYT/Sunshine`](https://github.com/OrsonYT/Sunshine).
+- Vérification des mises à jour automatiques pointée vers les releases GitHub de [`OrsonYT/Orcraft-Host`](https://github.com/OrsonYT/Orcraft-Host).
 - Section Ressources mise à jour avec les **4 dépôts GitHub Orcraft** et un encart de **remerciements à Sunshine (LizardByte) et Moonlight**.
 
 ### 🔐 Signature Windows & CI rapide
@@ -57,7 +57,7 @@ Pour profiter de toute l'expérience avec **Orcraft Host**, nos clients **Orcraf
 
 ## ⬇️ Installation (Windows)
 
-1. Ouvre l'onglet [**Actions → Build Windows (Orcraft)**](https://github.com/OrsonYT/Sunshine/actions/workflows/build-windows.yml) sur ce dépôt.
+1. Ouvre l'onglet [**Actions → Build Windows (Orcraft)**](https://github.com/OrsonYT/Orcraft-Host/actions/workflows/build-windows.yml) sur ce dépôt.
 2. Clique sur le dernier build vert et télécharge l'artifact **`build-Windows-AMD64`** en bas de la page.
 3. Décompresse l'archive et lance l'installateur signé (`.msi` / `.exe`).
    > Tes paramètres, applications et appairages Sunshine existants sont automatiquement conservés.

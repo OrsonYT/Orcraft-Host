@@ -241,8 +241,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DSUNSHINE_ASSETS_DIR=assets \
             -DSUNSHINE_PUBLISHER_NAME="Orcraft" \
-            -DSUNSHINE_PUBLISHER_WEBSITE="https://github.com/OrsonYT/Sunshine" \
-            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://github.com/OrsonYT/Sunshine/issues" \
+            -DSUNSHINE_PUBLISHER_WEBSITE="https://github.com/OrsonYT/Orcraft-Host" \
+            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://github.com/OrsonYT/Orcraft-Host/issues" \
             "${extra_cmake_args[@]}"
           echo "::add-matcher::.github/matchers/gcc.json"
           ninja -C build

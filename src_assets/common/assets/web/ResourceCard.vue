@@ -5,19 +5,19 @@
             <h2>Orcraft Host &amp; Orcraft Streaming</h2>
             <p class="mb-3">Retrouvez tous les dépôts officiels d'Orcraft sur GitHub :</p>
             <div class="d-flex flex-wrap gap-2 mt-3">
-                <a class="btn btn-primary" href="https://github.com/OrsonYT/Sunshine" target="_blank">
+                <a class="btn btn-primary" href="https://github.com/OrsonYT/Orcraft-Host" target="_blank">
                   <SimpleIcon icon="GitHub" :size="18" class="icon"></SimpleIcon>
                   Orcraft Host (Windows)
                 </a>
-                <a class="btn btn-info" href="https://github.com/OrsonYT/moonlight-qt" target="_blank">
+                <a class="btn btn-info" href="https://github.com/OrsonYT/Orcraft-Streaming-Desktop" target="_blank">
                   <SimpleIcon icon="GitHub" :size="18" class="icon"></SimpleIcon>
                   Orcraft Streaming (PC / Mac)
                 </a>
-                <a class="btn btn-success" href="https://github.com/OrsonYT/moonlight-android" target="_blank">
+                <a class="btn btn-success" href="https://github.com/OrsonYT/Orcraft-Streaming-Android" target="_blank">
                   <SimpleIcon icon="GitHub" :size="18" class="icon"></SimpleIcon>
                   Orcraft Streaming (Android)
                 </a>
-                <a class="btn btn-secondary" href="https://github.com/OrsonYT/moonlight-ios" target="_blank">
+                <a class="btn btn-secondary" href="https://github.com/OrsonYT/Orcraft-Streaming-iOS" target="_blank">
                   <SimpleIcon icon="GitHub" :size="18" class="icon"></SimpleIcon>
                   Orcraft Streaming (iOS)
                 </a>
@@ -57,12 +57,12 @@
             <h2>{{ $t('resource_card.legal') }}</h2>
             <p>{{ $t('resource_card.legal_desc') }}</p>
             <div class="d-flex flex-wrap gap-2 mt-4">
-                <a class="btn btn-danger" href="https://github.com/OrsonYT/Sunshine/blob/master/LICENSE"
+                <a class="btn btn-danger" href="https://github.com/OrsonYT/Orcraft-Host/blob/master/LICENSE"
                     target="_blank">
                   <FileText :size="18" class="icon"></FileText>
                   {{ $t('resource_card.license') }}
                 </a>
-                <a class="btn btn-danger" href="https://github.com/OrsonYT/Sunshine/blob/master/NOTICE"
+                <a class="btn btn-danger" href="https://github.com/OrsonYT/Orcraft-Host/blob/master/NOTICE"
                     target="_blank">
                   <AlertCircle :size="18" class="icon"></AlertCircle>
                   {{ $t('resource_card.third_party_notice') }}
