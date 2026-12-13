@@ -35,6 +35,11 @@ Par rapport à Sunshine officiel, **Orcraft Host** apporte :
 ### 👆 Support du vrai Tactile natif Windows
 - Exploitation complète de l'injection tactile native Windows (`libvirtualhid`) avec **Orcraft Streaming Android & iOS** : **multitouch**, **zoom (pincement)**, **gestes tactiles** et **indicateurs visuels tactiles Windows**.
 
+### 🖥️ Résolution & Mise à l'échelle Windows (DPI) automatiques par appareil
+- Ajout de l'endpoint HTTPS `/orcraft/display?width=<W>&height=<H>&scale=<S>` appelé automatiquement à la connexion depuis chaque client (**Desktop, Android, iOS**).
+- Si la résolution choisie par l'appareil (ex. `2160x1620`) est supportée par l'écran Windows, Windows bascule automatiquement sur cette résolution (`ChangeDisplaySettingsExW` en Session 1).
+- Applique instantanément le niveau de **mise à l'échelle Windows** (`100%`, `125%`, `150%`, `175%`, `200%`, `225%`, `250%`, `300%`) via l'API native Windows DisplayConfig (`DISPLAYCONFIG_DEVICE_INFO_SET_DPI_SCALE`), permettant à chaque appareil de garder exactement sa propre taille d'affichage.
+
 ### 🎨 Interface Web, Tray Windows & Mises à jour Orcraft
 - Branding **Orcraft Host** dans l'interface web (titre, barre de navigation, accueil FR/EN) et dans la zone de notification Windows (**« Open Orcraft Host »**).
 - Vérification des mises à jour automatiques pointée vers les releases GitHub de [`OrsonYT/Orcraft-Host`](https://github.com/OrsonYT/Orcraft-Host).

@@ -15,6 +15,7 @@
 // standard includes
 #include <array>
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <iomanip>
@@ -2135,5 +2136,190 @@ namespace platf {
 
     state.active = false;
     notify_windows_touch_keyboard_wnf(target_val);
+  }
+
+  void apply_display_settings_in_current_session(int width, int height, int scale_percent) {
+    bool resolution_changed = false;
+
+    // 1. Apply requested resolution if it is supported by the primary display
+    if (width > 0 && height > 0) {
+      DISPLAY_DEVICEW dd {};
+      dd.cb = sizeof(dd);
+      std::wstring primary_device;
+      for (DWORD dev_idx = 0; EnumDisplayDevicesW(nullptr, dev_idx, &dd, 0); ++dev_idx) {
+        if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) && (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)) {
+          primary_device = dd.DeviceName;
+          break;
+        }
+      }
+      const wchar_t *dev_name = primary_device.empty() ? nullptr : primary_device.c_str();
+
+      DEVMODEW current_dm {};
+      current_dm.dmSize = sizeof(current_dm);
+      bool has_current = EnumDisplaySettingsW(dev_name, ENUM_CURRENT_SETTINGS, &current_dm) != FALSE;
+
+      if (!has_current ||
+          static_cast<int>(current_dm.dmPelsWidth) != width ||
+          static_cast<int>(current_dm.dmPelsHeight) != height) {
+        DEVMODEW best_dm {};
+        bool found = false;
+        DEVMODEW mode {};
+        mode.dmSize = sizeof(mode);
+        for (DWORD i = 0; EnumDisplaySettingsW(dev_name, i, &mode); ++i) {
+          if (static_cast<int>(mode.dmPelsWidth) == width && static_cast<int>(mode.dmPelsHeight) == height) {
+            if (has_current && mode.dmBitsPerPel != current_dm.dmBitsPerPel) {
+              continue;
+            }
+            if (!found || mode.dmDisplayFrequency > best_dm.dmDisplayFrequency) {
+              best_dm = mode;
+              found = true;
+            }
+          }
+        }
+
+        if (found) {
+          best_dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
+          LONG res = ChangeDisplaySettingsExW(dev_name, &best_dm, nullptr, CDS_UPDATEREGISTRY, nullptr);
+          if (res == DISP_CHANGE_SUCCESSFUL) {
+            resolution_changed = true;
+          }
+        }
+      }
+    }
+
+    // 2. Apply requested Windows DPI scaling percentage (100, 125, 150, 175, 200, 225, 250, 300...)
+    if (scale_percent >= 100) {
+      if (resolution_changed) {
+        Sleep(150);
+      }
+
+      UINT32 path_count = 0;
+      UINT32 mode_count = 0;
+      if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) == ERROR_SUCCESS && path_count > 0) {
+        std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+        std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+        if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(), &mode_count, modes.data(), nullptr) == ERROR_SUCCESS) {
+          // Find primary source (position 0,0) or fall back to paths[0]
+          std::size_t primary_idx = 0;
+          for (std::size_t i = 0; i < path_count; ++i) {
+            UINT32 src_mode_idx = paths[i].sourceInfo.modeInfoIdx;
+            if (src_mode_idx < mode_count &&
+                modes[src_mode_idx].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE &&
+                modes[src_mode_idx].sourceMode.position.x == 0 &&
+                modes[src_mode_idx].sourceMode.position.y == 0) {
+              primary_idx = i;
+              break;
+            }
+          }
+
+          constexpr auto kGetDpiScale = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(-3);
+          constexpr auto kSetDpiScale = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(-4);
+
+          struct dpi_scale_get_t {
+            DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+            int32_t minScaleRel;
+            int32_t curScaleRel;
+            int32_t maxScaleRel;
+          };
+
+          struct dpi_scale_set_t {
+            DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+            int32_t scaleRel;
+          };
+
+          dpi_scale_get_t get_packet {};
+          get_packet.header.type = kGetDpiScale;
+          get_packet.header.size = sizeof(get_packet);
+          get_packet.header.adapterId = paths[primary_idx].sourceInfo.adapterId;
+          get_packet.header.id = paths[primary_idx].sourceInfo.id;
+
+          if (DisplayConfigGetDeviceInfo(&get_packet.header) == ERROR_SUCCESS) {
+            static constexpr int kDpiVals[] = {100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500};
+            constexpr int kDpiCount = static_cast<int>(sizeof(kDpiVals) / sizeof(kDpiVals[0]));
+
+            int target_idx = 0;
+            int best_diff = 10000;
+            for (int i = 0; i < kDpiCount; ++i) {
+              int diff = std::abs(kDpiVals[i] - scale_percent);
+              if (diff < best_diff) {
+                best_diff = diff;
+                target_idx = i;
+              }
+            }
+
+            // minScaleRel is always (0 - recommendedIndex), so desiredRel = target_idx + minScaleRel
+            int32_t desired_rel = static_cast<int32_t>(target_idx) + get_packet.minScaleRel;
+            if (desired_rel < get_packet.minScaleRel) {
+              desired_rel = get_packet.minScaleRel;
+            }
+            if (desired_rel > get_packet.maxScaleRel) {
+              desired_rel = get_packet.maxScaleRel;
+            }
+
+            if (desired_rel != get_packet.curScaleRel) {
+              dpi_scale_set_t set_packet {};
+              set_packet.header.type = kSetDpiScale;
+              set_packet.header.size = sizeof(set_packet);
+              set_packet.header.adapterId = paths[primary_idx].sourceInfo.adapterId;
+              set_packet.header.id = paths[primary_idx].sourceInfo.id;
+              set_packet.scaleRel = desired_rel;
+              DisplayConfigSetDeviceInfo(&set_packet.header);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  void apply_display_settings(int width, int height, int scale_percent) {
+    if (width <= 0 && height <= 0 && scale_percent < 100) {
+      return;
+    }
+
+    BOOST_LOG(info) << "Applying Orcraft display settings: "sv << width << "x"sv << height << " @ "sv << scale_percent << "%"sv;
+
+    if (is_running_as_system()) {
+      HANDLE user_token = retrieve_users_token(false);
+      if (user_token) {
+        auto close_token = util::fail_guard([user_token]() {
+          CloseHandle(user_token);
+        });
+
+        wchar_t exe_path[MAX_PATH] = {};
+        DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+        if (len > 0 && len < MAX_PATH) {
+          std::wstring cmd_line = L"\"" + std::wstring(exe_path) + L"\" --orcraft-apply-display " +
+                                  std::to_wstring(width) + L" " +
+                                  std::to_wstring(height) + L" " +
+                                  std::to_wstring(scale_percent);
+          STARTUPINFOW si {};
+          si.cb = sizeof(si);
+          si.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
+          PROCESS_INFORMATION pi {};
+          if (CreateProcessAsUserW(
+                user_token,
+                exe_path,
+                cmd_line.data(),
+                nullptr,
+                nullptr,
+                FALSE,
+                CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS,
+                nullptr,
+                nullptr,
+                &si,
+                &pi
+              )) {
+            WaitForSingleObject(pi.hProcess, 3000);
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            return;
+          } else {
+            BOOST_LOG(warning) << "CreateProcessAsUserW for Orcraft display settings failed: "sv << GetLastError();
+          }
+        }
+      }
+    }
+
+    apply_display_settings_in_current_session(width, height, scale_percent);
   }
 }  // namespace platf

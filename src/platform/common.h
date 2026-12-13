@@ -1503,12 +1503,25 @@ namespace platf {
    */
   void restore_touch_keyboard_auto_invoke();
 
+  /**
+   * @brief Apply requested display resolution (if supported by the display) and Windows DPI scaling percentage.
+   * @param width Requested width in pixels (0 to keep current).
+   * @param height Requested height in pixels (0 to keep current).
+   * @param scale_percent Requested DPI scaling percentage (e.g. 100, 125, 150, 175, 200; 0 to keep current).
+   */
+  void apply_display_settings(int width, int height, int scale_percent);
+
 #ifdef _WIN32
   /**
    * @brief Publish the Windows 11 touch keyboard tap-invoke WNF state in the current interactive session.
    * @param value 0 = Never, 1 = When no keyboard attached, 2 = Always.
    */
   void publish_touch_keyboard_wnf_in_current_session(uint32_t value);
+
+  /**
+   * @brief Apply display resolution and DPI scaling directly in the current interactive session.
+   */
+  void apply_display_settings_in_current_session(int width, int height, int scale_percent);
 #endif
 
 }  // namespace platf

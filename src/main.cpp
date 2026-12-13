@@ -186,6 +186,13 @@ int main(int argc, char *argv[]) {
     platf::publish_touch_keyboard_wnf_in_current_session(static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
     return 0;
   }
+  if (argc == 5 && std::string_view(argv[1]) == "--orcraft-apply-display") {
+    int width = std::atoi(argv[2]);
+    int height = std::atoi(argv[3]);
+    int scale = std::atoi(argv[4]);
+    platf::apply_display_settings_in_current_session(width, height, scale);
+    return 0;
+  }
 #endif
 #ifdef __linux__
   const bool privileged_execution = getauxval(AT_SECURE) != 0 || platf::has_elevated_privileges(true);

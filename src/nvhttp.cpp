@@ -1637,6 +1637,38 @@ namespace nvhttp {
     tree.put("root.<xmlattr>.status_code", 200);
   }
 
+  void orcraft_display(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+
+    pt::ptree tree;
+    auto g = util::fail_guard([&tree, &response]() {
+      std::ostringstream data;
+      pt::write_xml(data, tree);
+      response->write(data.str());
+      response->close_connection_after_response = true;
+    });
+
+    auto args = request->parse_query_string();
+    auto parse_int = [&args](const char *key) -> int {
+      auto it = args.find(key);
+      if (it == args.end() || it->second.empty()) {
+        return 0;
+      }
+      try {
+        return std::stoi(it->second);
+      } catch (...) {
+        return 0;
+      }
+    };
+
+    int width = parse_int("width");
+    int height = parse_int("height");
+    int scale = parse_int("scale");
+    platf::apply_display_settings(width, height, scale);
+
+    tree.put("root.<xmlattr>.status_code", 200);
+  }
+
   /**
    * @brief Return an application asset requested by the client.
    * @details Return 404 for a missing image and 500 if the selected image cannot be read.
@@ -1799,6 +1831,7 @@ namespace nvhttp {
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
     https_server.resource["^/orcraft/touchkeyboard$"]["GET"] = touchkeyboard;
+    https_server.resource["^/orcraft/display$"]["GET"] = orcraft_display;
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

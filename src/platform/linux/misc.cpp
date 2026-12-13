@@ -1777,4 +1777,6 @@ namespace platf {
   void set_touch_keyboard_auto_invoke(bool) {}
 
   void restore_touch_keyboard_auto_invoke() {}
+
+  void apply_display_settings(int, int, int) {}
 }  // namespace platf
