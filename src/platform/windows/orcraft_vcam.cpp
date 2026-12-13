@@ -7,18 +7,36 @@
 #ifndef WIN32_LEAN_AND_MEAN
   #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+  #define NOMINMAX
+#endif
 
 #include "orcraft_vcam_shm.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <thread>
 
 #include <windows.h>
 #include <olectl.h>
+#include <vfwmsgs.h>
 #include <strmif.h>
 #include <amvideo.h>
 #include <uuids.h>
+
+#ifndef VFW_E_ALREADY_CONNECTED
+  #define VFW_E_ALREADY_CONNECTED ((HRESULT) 0x80040204L)
+#endif
+#ifndef VFW_E_NOT_CONNECTED
+  #define VFW_E_NOT_CONNECTED ((HRESULT) 0x80040209L)
+#endif
+#ifndef VFW_E_INVALIDMEDIATYPE
+  #define VFW_E_INVALIDMEDIATYPE ((HRESULT) 0x80040200L)
+#endif
+#ifndef E_PROP_SET_UNSUPPORTED
+  #define E_PROP_SET_UNSUPPORTED ((HRESULT) 0x80070492L)
+#endif
 
 namespace {
   // {7A4B2E10-9F53-4D8C-A1E6-5C8D3B7F2041}
