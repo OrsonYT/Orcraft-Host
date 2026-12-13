@@ -979,5 +979,9 @@ namespace platf {
     return false;
   }
 
+  bool push_orcraft_camera_frame(const std::string &) {
+    return false;
+  }
+
   void stop_orcraft_camera() {}
 }  // namespace platf

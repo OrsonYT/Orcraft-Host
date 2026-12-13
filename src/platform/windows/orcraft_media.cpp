@@ -160,17 +160,21 @@ namespace platf {
                 pv_desc.vt = VT_LPWSTR;
                 pv_desc.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming Microphone");
                 props->SetValue(PKEY_Device_DeviceDesc, pv_desc);
-                props->SetValue(PKEY_Device_FriendlyName, pv_desc);
 
-                PROPVARIANT pv_iface;
-                PropVariantInit(&pv_iface);
-                pv_iface.vt = VT_LPWSTR;
-                pv_iface.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming");
-                props->SetValue(PKEY_DeviceInterface_FriendlyName, pv_iface);
+                // {b3f8fa53-0004-438e-9003-51a46e139bfc}, 6 controls the parenthesized adapter name (replaces "VB-Audio Virtual Cable")
+                static const PROPERTYKEY PKEY_AudioEndpoint_AdapterName = {
+                  {0xb3f8fa53, 0x0004, 0x438e, {0x90, 0x03, 0x51, 0xa4, 0x6e, 0x13, 0x9b, 0xfc}},
+                  6
+                };
+                PROPVARIANT pv_adapter;
+                PropVariantInit(&pv_adapter);
+                pv_adapter.vt = VT_LPWSTR;
+                pv_adapter.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming");
+                props->SetValue(PKEY_AudioEndpoint_AdapterName, pv_adapter);
 
                 props->Commit();
                 props->Release();
-                BOOST_LOG(info) << "Renamed VB-Cable capture endpoint to Orcraft Streaming Microphone"sv;
+                BOOST_LOG(info) << "Renamed VB-Cable capture endpoint to Orcraft Streaming Microphone (Orcraft Streaming)"sv;
               }
             }
             dev->Release();
@@ -680,7 +684,86 @@ namespace platf {
     out_port = st.port;
     out_token = st.token;
     out_status = "active";
-    BOOST_LOG(info) << "Started Orcraft Streaming Camera TCP receiver on port "sv << st.port;
+    BOOST_LOG(info) << "Started Orcraft Streaming Camera receiver on port "sv << st.port;
+    return true;
+  }
+
+  bool push_orcraft_camera_frame(const std::string &jpeg_bytes) {
+    if (jpeg_bytes.empty() || jpeg_bytes.size() > 4 * 1024 * 1024) {
+      return false;
+    }
+    auto &st = cam_state();
+    if (!st.running.load() || !st.shm) {
+      return false;
+    }
+
+    static std::mutex decode_mutex;
+    std::lock_guard lg {decode_mutex};
+
+    static const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_MJPEG);
+    static AVCodecContext *ctx = nullptr;
+    static AVFrame *frame = nullptr;
+    static AVPacket *pkt = nullptr;
+    static SwsContext *sws = nullptr;
+    static int last_w = 0, last_h = 0, last_fmt = AV_PIX_FMT_NONE;
+    static std::vector<uint8_t> topdown_bgr(orcraft_vcam::FRAME_BYTES);
+
+    if (!ctx && codec) {
+      ctx = avcodec_alloc_context3(codec);
+      if (ctx && avcodec_open2(ctx, codec, nullptr) < 0) {
+        avcodec_free_context(&ctx);
+      }
+    }
+    if (!frame) frame = av_frame_alloc();
+    if (!pkt) pkt = av_packet_alloc();
+    if (!ctx || !frame || !pkt || !st.shm) {
+      return false;
+    }
+
+    pkt->data = const_cast<uint8_t *>(reinterpret_cast<const uint8_t *>(jpeg_bytes.data()));
+    pkt->size = static_cast<int>(jpeg_bytes.size());
+    if (avcodec_send_packet(ctx, pkt) != 0 || avcodec_receive_frame(ctx, frame) != 0) {
+      return false;
+    }
+
+    if (!sws || last_w != frame->width || last_h != frame->height || last_fmt != frame->format) {
+      if (sws) sws_freeContext(sws);
+      sws = sws_getContext(
+        frame->width,
+        frame->height,
+        static_cast<AVPixelFormat>(frame->format),
+        static_cast<int>(orcraft_vcam::MAX_WIDTH),
+        static_cast<int>(orcraft_vcam::MAX_HEIGHT),
+        AV_PIX_FMT_BGR24,
+        SWS_FAST_BILINEAR,
+        nullptr,
+        nullptr,
+        nullptr
+      );
+      last_w = frame->width;
+      last_h = frame->height;
+      last_fmt = frame->format;
+    }
+    if (!sws) {
+      return false;
+    }
+
+    uint8_t *dst_slices[1] = {topdown_bgr.data()};
+    int dst_stride[1] = {static_cast<int>(orcraft_vcam::MAX_WIDTH * 3)};
+    sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dst_slices, dst_stride);
+
+    const size_t row_bytes = orcraft_vcam::MAX_WIDTH * 3;
+    for (uint32_t y = 0; y < orcraft_vcam::MAX_HEIGHT; ++y) {
+      std::memcpy(
+        st.shm->bgr24 + y * row_bytes,
+        topdown_bgr.data() + (orcraft_vcam::MAX_HEIGHT - 1 - y) * row_bytes,
+        row_bytes
+      );
+    }
+    st.shm->width = orcraft_vcam::MAX_WIDTH;
+    st.shm->height = orcraft_vcam::MAX_HEIGHT;
+    st.shm->active = 1;
+    InterlockedIncrement(&st.shm->seq);
     return true;
   }
 

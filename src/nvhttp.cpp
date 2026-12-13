@@ -1724,6 +1724,13 @@ namespace nvhttp {
     tree.put("root.token", token);
   }
 
+  void orcraft_cam_frame(resp_https_t response, req_https_t request) {
+    std::string body = request->content.string();
+    bool ok = platf::push_orcraft_camera_frame(body);
+    response->write(ok ? SimpleWeb::StatusCode::success_ok : SimpleWeb::StatusCode::server_error_service_unavailable, ok ? "OK" : "ERR");
+    response->close_connection_after_response = true;
+  }
+
   void orcraft_cam(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
     pt::ptree tree;
@@ -1752,6 +1759,13 @@ namespace nvhttp {
     tree.put("root.status", status);
     tree.put("root.port", port);
     tree.put("root.token", token);
+  }
+
+  void orcraft_cam_frame(resp_https_t response, req_https_t request) {
+    std::string body = request->content.string();
+    bool ok = platf::push_orcraft_camera_frame(body);
+    response->write(ok ? SimpleWeb::StatusCode::success_ok : SimpleWeb::StatusCode::server_error_service_unavailable, ok ? "OK" : "ERR");
+    response->close_connection_after_response = true;
   }
 
   /**
@@ -1921,6 +1935,7 @@ namespace nvhttp {
     https_server.resource["^/orcraft/clipboard$"]["POST"] = orcraft_clipboard_post;
     https_server.resource["^/orcraft/mic$"]["GET"] = orcraft_mic;
     https_server.resource["^/orcraft/cam$"]["GET"] = orcraft_cam;
+    https_server.resource["^/orcraft/cam/frame$"]["POST"] = orcraft_cam_frame;
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

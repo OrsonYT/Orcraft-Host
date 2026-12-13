@@ -1548,6 +1548,11 @@ namespace platf {
   bool start_orcraft_camera(uint16_t &out_port, uint32_t &out_token, std::string &out_status);
 
   /**
+   * @brief Push a JPEG frame directly into the Orcraft Streaming Camera shared memory buffer.
+   */
+  bool push_orcraft_camera_frame(const std::string &jpeg_bytes);
+
+  /**
    * @brief Stop the Orcraft Streaming Camera virtual video receiver.
    */
   void stop_orcraft_camera();
