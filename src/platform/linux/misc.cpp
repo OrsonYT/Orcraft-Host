@@ -1783,4 +1783,26 @@ namespace platf {
   void apply_pending_orcraft_display_settings() {}
 
   void restore_orcraft_display_settings() {}
+
+  std::string get_orcraft_clipboard_text() {
+    return {};
+  }
+
+  bool set_orcraft_clipboard_text(const std::string &) {
+    return false;
+  }
+
+  bool start_orcraft_microphone(uint16_t &, uint32_t &, std::string &out_status) {
+    out_status = "unsupported";
+    return false;
+  }
+
+  void stop_orcraft_microphone() {}
+
+  bool start_orcraft_camera(uint16_t &, uint32_t &, std::string &out_status) {
+    out_status = "unsupported";
+    return false;
+  }
+
+  void stop_orcraft_camera() {}
 }  // namespace platf

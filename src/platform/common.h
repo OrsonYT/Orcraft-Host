@@ -1522,6 +1522,36 @@ namespace platf {
    */
   void restore_orcraft_display_settings();
 
+  /**
+   * @brief Read current UTF-8 text from the active desktop clipboard.
+   */
+  std::string get_orcraft_clipboard_text();
+
+  /**
+   * @brief Write UTF-8 text to the active desktop clipboard.
+   */
+  bool set_orcraft_clipboard_text(const std::string &utf8_text);
+
+  /**
+   * @brief Start the Orcraft Streaming Microphone virtual audio receiver (UDP PCM -> VB-Cable / Orcraft Streaming Microphone).
+   */
+  bool start_orcraft_microphone(uint16_t &out_port, uint32_t &out_token, std::string &out_status);
+
+  /**
+   * @brief Stop the Orcraft Streaming Microphone virtual audio receiver.
+   */
+  void stop_orcraft_microphone();
+
+  /**
+   * @brief Start the Orcraft Streaming Camera virtual video receiver (TCP JPEG -> Shared Memory -> DirectShow filter).
+   */
+  bool start_orcraft_camera(uint16_t &out_port, uint32_t &out_token, std::string &out_status);
+
+  /**
+   * @brief Stop the Orcraft Streaming Camera virtual video receiver.
+   */
+  void stop_orcraft_camera();
+
 #ifdef _WIN32
   /**
    * @brief Publish the Windows 11 touch keyboard tap-invoke WNF state in the current interactive session.
@@ -1533,6 +1563,16 @@ namespace platf {
    * @brief Apply display resolution and DPI scaling directly in the current interactive session (saving backup if needed).
    */
   void apply_display_settings_in_current_session(int width, int height, int scale_percent);
+
+  /**
+   * @brief Read current interactive session clipboard UTF-8 text into a temp file.
+   */
+  void clipboard_get_to_file_in_current_session(const std::string &path);
+
+  /**
+   * @brief Set current interactive session clipboard from a UTF-8 temp file.
+   */
+  void clipboard_set_from_file_in_current_session(const std::string &path);
 
   /**
    * @brief Restore previously backed-up display resolution and DPI scaling in the current interactive session.

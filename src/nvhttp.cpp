@@ -1617,6 +1617,8 @@ namespace nvhttp {
     platf::restore_orcraft_display_settings();
     display_device::revert_configuration();
     platf::restore_touch_keyboard_auto_invoke();
+    platf::stop_orcraft_microphone();
+    platf::stop_orcraft_camera();
   }
 
   void touchkeyboard(resp_https_t response, req_https_t request) {
@@ -1669,6 +1671,87 @@ namespace nvhttp {
     platf::set_orcraft_display_settings(width, height, scale, apply_now);
 
     tree.put("root.<xmlattr>.status_code", 200);
+  }
+
+  void orcraft_clipboard_get(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    std::string text = platf::get_orcraft_clipboard_text();
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "text/plain; charset=utf-8");
+    response->write(SimpleWeb::StatusCode::success_ok, text, headers);
+    response->close_connection_after_response = true;
+  }
+
+  void orcraft_clipboard_post(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    std::string body = request->content.string();
+    bool ok = platf::set_orcraft_clipboard_text(body);
+    pt::ptree tree;
+    tree.put("root.<xmlattr>.status_code", ok ? 200 : 500);
+    std::ostringstream data;
+    pt::write_xml(data, tree);
+    response->write(data.str());
+    response->close_connection_after_response = true;
+  }
+
+  void orcraft_mic(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    pt::ptree tree;
+    auto g = util::fail_guard([&tree, &response]() {
+      std::ostringstream data;
+      pt::write_xml(data, tree);
+      response->write(data.str());
+      response->close_connection_after_response = true;
+    });
+
+    auto args = request->parse_query_string();
+    auto it = args.find("action");
+    std::string action = (it != args.end()) ? it->second : "start";
+    if (action == "stop") {
+      platf::stop_orcraft_microphone();
+      tree.put("root.<xmlattr>.status_code", 200);
+      tree.put("root.status", "stopped");
+      return;
+    }
+
+    uint16_t port = 0;
+    uint32_t token = 0;
+    std::string status;
+    bool ok = platf::start_orcraft_microphone(port, token, status);
+    tree.put("root.<xmlattr>.status_code", ok ? 200 : 503);
+    tree.put("root.status", status);
+    tree.put("root.port", port);
+    tree.put("root.token", token);
+  }
+
+  void orcraft_cam(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    pt::ptree tree;
+    auto g = util::fail_guard([&tree, &response]() {
+      std::ostringstream data;
+      pt::write_xml(data, tree);
+      response->write(data.str());
+      response->close_connection_after_response = true;
+    });
+
+    auto args = request->parse_query_string();
+    auto it = args.find("action");
+    std::string action = (it != args.end()) ? it->second : "start";
+    if (action == "stop") {
+      platf::stop_orcraft_camera();
+      tree.put("root.<xmlattr>.status_code", 200);
+      tree.put("root.status", "stopped");
+      return;
+    }
+
+    uint16_t port = 0;
+    uint32_t token = 0;
+    std::string status;
+    bool ok = platf::start_orcraft_camera(port, token, status);
+    tree.put("root.<xmlattr>.status_code", ok ? 200 : 503);
+    tree.put("root.status", status);
+    tree.put("root.port", port);
+    tree.put("root.token", token);
   }
 
   /**
@@ -1834,6 +1917,10 @@ namespace nvhttp {
     https_server.resource["^/cancel$"]["GET"] = cancel;
     https_server.resource["^/orcraft/touchkeyboard$"]["GET"] = touchkeyboard;
     https_server.resource["^/orcraft/display$"]["GET"] = orcraft_display;
+    https_server.resource["^/orcraft/clipboard$"]["GET"] = orcraft_clipboard_get;
+    https_server.resource["^/orcraft/clipboard$"]["POST"] = orcraft_clipboard_post;
+    https_server.resource["^/orcraft/mic$"]["GET"] = orcraft_mic;
+    https_server.resource["^/orcraft/cam$"]["GET"] = orcraft_cam;
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

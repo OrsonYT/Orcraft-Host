@@ -2551,4 +2551,135 @@ namespace platf {
     state.active = false;
     notify_windows_touch_keyboard_wnf(target_val);
   }
+
+  void clipboard_get_to_file_in_current_session(const std::string &path) {
+    if (!OpenClipboard(nullptr)) {
+      return;
+    }
+    auto close_clip = util::fail_guard([]() {
+      CloseClipboard();
+    });
+
+    std::string utf8;
+    HANDLE hdata = GetClipboardData(CF_UNICODETEXT);
+    if (hdata) {
+      const wchar_t *wtext = static_cast<const wchar_t *>(GlobalLock(hdata));
+      if (wtext) {
+        auto unlock = util::fail_guard([hdata]() {
+          GlobalUnlock(hdata);
+        });
+        int wlen = static_cast<int>(wcslen(wtext));
+        if (wlen > 0) {
+          int needed = WideCharToMultiByte(CP_UTF8, 0, wtext, wlen, nullptr, 0, nullptr, nullptr);
+          if (needed > 0) {
+            utf8.resize(static_cast<std::size_t>(needed));
+            WideCharToMultiByte(CP_UTF8, 0, wtext, wlen, utf8.data(), needed, nullptr, nullptr);
+          }
+        }
+      }
+    }
+
+    std::ofstream out(std::filesystem::path(path), std::ios::binary | std::ios::trunc);
+    if (out) {
+      out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+    }
+  }
+
+  void clipboard_set_from_file_in_current_session(const std::string &path) {
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
+    if (!in) {
+      return;
+    }
+    std::string utf8((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    int wlen = 0;
+    std::wstring wtext;
+    if (!utf8.empty()) {
+      wlen = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+      if (wlen > 0) {
+        wtext.resize(static_cast<std::size_t>(wlen));
+        MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wtext.data(), wlen);
+      }
+    }
+
+    if (!OpenClipboard(nullptr)) {
+      return;
+    }
+    auto close_clip = util::fail_guard([]() {
+      CloseClipboard();
+    });
+    EmptyClipboard();
+
+    HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, (wtext.size() + 1) * sizeof(wchar_t));
+    if (!hmem) {
+      return;
+    }
+    void *dst = GlobalLock(hmem);
+    if (!dst) {
+      GlobalFree(hmem);
+      return;
+    }
+    if (!wtext.empty()) {
+      std::memcpy(dst, wtext.data(), wtext.size() * sizeof(wchar_t));
+    }
+    static_cast<wchar_t *>(dst)[wtext.size()] = L'\0';
+    GlobalUnlock(hmem);
+
+    if (!SetClipboardData(CF_UNICODETEXT, hmem)) {
+      GlobalFree(hmem);
+    }
+  }
+
+  std::string get_orcraft_clipboard_text() {
+    std::error_code ec;
+    std::filesystem::path dir = L"C:\\Users\\Public";
+    if (!std::filesystem::exists(dir, ec)) {
+      dir = std::filesystem::temp_directory_path(ec);
+    }
+    static std::atomic<uint64_t> counter {0};
+    auto tmp = dir / ("orcraft_clip_get_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(++counter) + ".tmp");
+    auto cleanup = util::fail_guard([&tmp]() {
+      std::error_code del_ec;
+      std::filesystem::remove(tmp, del_ec);
+    });
+
+    std::wstring args = L"--orcraft-clipboard-get \"" + tmp.wstring() + L"\"";
+    if (!run_in_active_user_session(args, 1500)) {
+      clipboard_get_to_file_in_current_session(tmp.string());
+    }
+
+    std::ifstream in(tmp, std::ios::binary);
+    if (!in) {
+      return {};
+    }
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  }
+
+  bool set_orcraft_clipboard_text(const std::string &utf8_text) {
+    std::error_code ec;
+    std::filesystem::path dir = L"C:\\Users\\Public";
+    if (!std::filesystem::exists(dir, ec)) {
+      dir = std::filesystem::temp_directory_path(ec);
+    }
+    static std::atomic<uint64_t> counter {0};
+    auto tmp = dir / ("orcraft_clip_set_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(++counter) + ".tmp");
+    auto cleanup = util::fail_guard([&tmp]() {
+      std::error_code del_ec;
+      std::filesystem::remove(tmp, del_ec);
+    });
+
+    {
+      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+      if (!out) {
+        return false;
+      }
+      out.write(utf8_text.data(), static_cast<std::streamsize>(utf8_text.size()));
+    }
+
+    std::wstring args = L"--orcraft-clipboard-set \"" + tmp.wstring() + L"\"";
+    if (!run_in_active_user_session(args, 1500)) {
+      clipboard_set_from_file_in_current_session(tmp.string());
+    }
+    return true;
+  }
 }  // namespace platf

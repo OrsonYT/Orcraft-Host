@@ -197,6 +197,14 @@ int main(int argc, char *argv[]) {
     platf::restore_display_settings_in_current_session();
     return 0;
   }
+  if (argc == 3 && std::string_view(argv[1]) == "--orcraft-clipboard-get") {
+    platf::clipboard_get_to_file_in_current_session(argv[2]);
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--orcraft-clipboard-set") {
+    platf::clipboard_set_from_file_in_current_session(argv[2]);
+    return 0;
+  }
 #endif
 #ifdef __linux__
   const bool privileged_execution = getauxval(AT_SECURE) != 0 || platf::has_elevated_privileges(true);

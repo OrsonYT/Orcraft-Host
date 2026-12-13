@@ -1,5 +1,16 @@
 # windows specific packaging
+add_library(orcraft_vcam SHARED
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/orcraft_vcam.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/orcraft_vcam.def")
+set_target_properties(orcraft_vcam PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "orcraft_vcam"
+        CXX_STANDARD 17)
+target_link_libraries(orcraft_vcam PRIVATE ole32 oleaut32 strmiids uuid advapi32 user32)
+target_link_options(orcraft_vcam PRIVATE -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
+
 install(TARGETS sunshine RUNTIME DESTINATION "." COMPONENT application)
+install(TARGETS orcraft_vcam RUNTIME DESTINATION "." COMPONENT application)
 
 # Hardening: include zlib1.dll (loaded via LoadLibrary() in openssl's libcrypto.a)
 install(FILES "${ZLIB}" DESTINATION "." COMPONENT application)
