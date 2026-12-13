@@ -1983,8 +1983,6 @@ namespace platf {
       }
     }
 
-    void restore_orcraft_display_settings();
-
     void notify_windows_touch_keyboard_wnf(DWORD tap_invoke_value) {
       if (is_running_as_system()) {
         HANDLE user_token = retrieve_users_token(false);
