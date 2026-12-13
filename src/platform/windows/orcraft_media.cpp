@@ -135,26 +135,63 @@ namespace platf {
     }
 
     void rename_vbcable_capture_to_orcraft() {
-      // Rename VB-Cable's "CABLE Output" capture device in Registry to "Orcraft Streaming Microphone"
-      const wchar_t *ps_cmd =
-        L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \""
-        L"$root = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Capture'; "
-        L"Get-ChildItem $root -ErrorAction SilentlyContinue | ForEach-Object { "
-        L"  $p = Join-Path $_.PSPath 'Properties'; "
-        L"  $d = (Get-ItemProperty $p -ErrorAction SilentlyContinue).'{a45c254e-df1c-4efd-8020-67d146a850e0},2'; "
-        L"  $f = (Get-ItemProperty $p -ErrorAction SilentlyContinue).'{b3f8fa53-0004-438e-9003-51a46e139bfc},6'; "
-        L"  if (($d -like '*CABLE Output*') -or ($f -like '*VB-Audio Virtual Cable*')) { "
-        L"    Set-ItemProperty -Path $p -Name '{a45c254e-df1c-4efd-8020-67d146a850e0},2' -Value 'Orcraft Streaming Microphone' -ErrorAction SilentlyContinue; "
-        L"    Set-ItemProperty -Path $p -Name '{b3f8fa53-0004-438e-9003-51a46e139bfc},6' -Value 'Orcraft Streaming Microphone' -ErrorAction SilentlyContinue; "
-        L"  } "
-        L"}\"";
+      // Rename VB-Cable's "CABLE Output" capture device via Core Audio IPropertyStore (bypasses Registry TrustedInstaller ACLs)
+      HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      IMMDeviceEnumerator *enumerator = nullptr;
+      if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void **>(&enumerator))) || !enumerator) {
+        if (SUCCEEDED(com_hr)) CoUninitialize();
+        return;
+      }
 
-      std::wstring cmd = ps_cmd;
+      IMMDeviceCollection *collection = nullptr;
+      if (SUCCEEDED(enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &collection)) && collection) {
+        UINT count = 0;
+        collection->GetCount(&count);
+        for (UINT i = 0; i < count; ++i) {
+          IMMDevice *dev = nullptr;
+          if (SUCCEEDED(collection->Item(i, &dev)) && dev) {
+            std::wstring name = to_lower_w(get_endpoint_friendly_name(dev));
+            if (name.find(L"cable output") != std::wstring::npos ||
+                name.find(L"vb-audio virtual cable") != std::wstring::npos) {
+              IPropertyStore *props = nullptr;
+              if (SUCCEEDED(dev->OpenPropertyStore(STGM_READWRITE, &props)) && props) {
+                PROPVARIANT pv_desc;
+                PropVariantInit(&pv_desc);
+                pv_desc.vt = VT_LPWSTR;
+                pv_desc.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming Microphone");
+                props->SetValue(PKEY_Device_DeviceDesc, pv_desc);
+                props->SetValue(PKEY_Device_FriendlyName, pv_desc);
+
+                PROPVARIANT pv_iface;
+                PropVariantInit(&pv_iface);
+                pv_iface.vt = VT_LPWSTR;
+                pv_iface.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming");
+                props->SetValue(PKEY_DeviceInterface_FriendlyName, pv_iface);
+
+                props->Commit();
+                props->Release();
+                BOOST_LOG(info) << "Renamed VB-Cable capture endpoint to Orcraft Streaming Microphone"sv;
+              }
+            }
+            dev->Release();
+          }
+        }
+        collection->Release();
+      }
+      enumerator->Release();
+      if (SUCCEEDED(com_hr)) CoUninitialize();
+    }
+
+    void ensure_firewall_port_allowed(const wchar_t *rule_name, const wchar_t *proto, uint16_t port) {
+      std::wstring cmd =
+        L"netsh.exe advfirewall firewall add rule name=\"" + std::wstring(rule_name) +
+        L"\" dir=in action=allow protocol=" + std::wstring(proto) +
+        L" localport=" + std::to_wstring(port);
       STARTUPINFOW si {};
       si.cb = sizeof(si);
       PROCESS_INFORMATION pi {};
       if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, 4000);
+        WaitForSingleObject(pi.hProcess, 2000);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
       }
@@ -561,9 +598,20 @@ namespace platf {
     register_orcraft_vcam_dll();
 
     if (!st.shm_handle) {
+      SECURITY_DESCRIPTOR sd {};
+      SECURITY_ATTRIBUTES sa {};
+      SECURITY_ATTRIBUTES *sa_ptr = nullptr;
+      if (InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) &&
+          SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE)) {
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = &sd;
+        sa.bInheritHandle = FALSE;
+        sa_ptr = &sa;
+      }
+
       st.shm_handle = CreateFileMappingW(
         INVALID_HANDLE_VALUE,
-        nullptr,
+        sa_ptr,
         PAGE_READWRITE,
         0,
         static_cast<DWORD>(sizeof(orcraft_vcam::SharedCameraBuffer)),
@@ -572,7 +620,7 @@ namespace platf {
       if (!st.shm_handle) {
         st.shm_handle = CreateFileMappingW(
           INVALID_HANDLE_VALUE,
-          nullptr,
+          sa_ptr,
           PAGE_READWRITE,
           0,
           static_cast<DWORD>(sizeof(orcraft_vcam::SharedCameraBuffer)),
@@ -624,6 +672,7 @@ namespace platf {
     getsockname(lsock, reinterpret_cast<sockaddr *>(&addr), &addr_len);
     st.listen_sock = lsock;
     st.port = ntohs(addr.sin_port);
+    ensure_firewall_port_allowed(L"Orcraft Streaming Camera", L"TCP", st.port);
     st.token = generate_token();
     st.running.store(true);
     st.worker = std::thread(cam_worker_loop, st.listen_sock, st.token, st.shm);
