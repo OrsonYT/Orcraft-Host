@@ -105,8 +105,9 @@ jobs:
             "mingw-w64-${TOOLCHAIN}-cmake"
             "mingw-w64-${TOOLCHAIN}-cppwinrt"
             "mingw-w64-${TOOLCHAIN}-curl-winssl"
+            "mingw-w64-${TOOLCHAIN}-doxygen"
             "mingw-w64-${TOOLCHAIN}-gcc"
-            "mingw-w64-${TOOLCHAIN}-libtiff"
+            "mingw-w64-${TOOLCHAIN}-graphviz"
             "mingw-w64-${TOOLCHAIN}-miniupnpc"
             "mingw-w64-${TOOLCHAIN}-nlohmann-json"
             "mingw-w64-${TOOLCHAIN}-onevpl"
@@ -115,13 +116,6 @@ jobs:
             "mingw-w64-${TOOLCHAIN}-toolchain"
             "mingw-w64-${TOOLCHAIN}-qt6-static"
           )
-
-          if [[ "${{ inputs.fast_build }}" != "true" ]]; then
-            dependencies+=(
-              "mingw-w64-${TOOLCHAIN}-doxygen"
-              "mingw-w64-${TOOLCHAIN}-graphviz"
-            )
-          fi
 
           if [[ "${MATRIX_MSYSTEM}" == "ucrt64" ]]; then
             dependencies+=(
