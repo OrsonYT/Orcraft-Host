@@ -193,6 +193,10 @@ int main(int argc, char *argv[]) {
     platf::apply_display_settings_in_current_session(width, height, scale);
     return 0;
   }
+  if (argc == 2 && std::string_view(argv[1]) == "--orcraft-restore-display") {
+    platf::restore_display_settings_in_current_session();
+    return 0;
+  }
 #endif
 #ifdef __linux__
   const bool privileged_execution = getauxval(AT_SECURE) != 0 || platf::has_elevated_privileges(true);

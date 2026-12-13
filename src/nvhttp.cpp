@@ -1614,6 +1614,7 @@ namespace nvhttp {
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
+    platf::restore_orcraft_display_settings();
     display_device::revert_configuration();
     platf::restore_touch_keyboard_auto_invoke();
   }
@@ -1664,7 +1665,8 @@ namespace nvhttp {
     int width = parse_int("width");
     int height = parse_int("height");
     int scale = parse_int("scale");
-    platf::apply_display_settings(width, height, scale);
+    bool apply_now = (rtsp_stream::session_count() > 0);
+    platf::set_orcraft_display_settings(width, height, scale, apply_now);
 
     tree.put("root.<xmlattr>.status_code", 200);
   }

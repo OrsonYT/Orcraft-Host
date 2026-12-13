@@ -1504,12 +1504,23 @@ namespace platf {
   void restore_touch_keyboard_auto_invoke();
 
   /**
-   * @brief Apply requested display resolution (if supported by the display) and Windows DPI scaling percentage.
+   * @brief Record requested Orcraft display settings (resolution + DPI scale) and optionally apply immediately if a stream is active.
    * @param width Requested width in pixels (0 to keep current).
    * @param height Requested height in pixels (0 to keep current).
-   * @param scale_percent Requested DPI scaling percentage (e.g. 100, 125, 150, 175, 200; 0 to keep current).
+   * @param scale_percent Requested DPI scaling percentage (e.g. 100..300; 0 to keep current).
+   * @param apply_now True if a streaming session is already active and display_device has settled.
    */
-  void apply_display_settings(int width, int height, int scale_percent);
+  void set_orcraft_display_settings(int width, int height, int scale_percent, bool apply_now);
+
+  /**
+   * @brief Apply any pending Orcraft display settings after display_device has configured the streaming display.
+   */
+  void apply_pending_orcraft_display_settings();
+
+  /**
+   * @brief Restore original Windows display resolution and DPI scaling when the streaming session ends.
+   */
+  void restore_orcraft_display_settings();
 
 #ifdef _WIN32
   /**
@@ -1519,9 +1530,14 @@ namespace platf {
   void publish_touch_keyboard_wnf_in_current_session(uint32_t value);
 
   /**
-   * @brief Apply display resolution and DPI scaling directly in the current interactive session.
+   * @brief Apply display resolution and DPI scaling directly in the current interactive session (saving backup if needed).
    */
   void apply_display_settings_in_current_session(int width, int height, int scale_percent);
+
+  /**
+   * @brief Restore previously backed-up display resolution and DPI scaling in the current interactive session.
+   */
+  void restore_display_settings_in_current_session();
 #endif
 
 }  // namespace platf

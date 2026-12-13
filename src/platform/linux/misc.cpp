@@ -1778,5 +1778,9 @@ namespace platf {
 
   void restore_touch_keyboard_auto_invoke() {}
 
-  void apply_display_settings(int, int, int) {}
+  void set_orcraft_display_settings(int, int, int, bool) {}
+
+  void apply_pending_orcraft_display_settings() {}
+
+  void restore_orcraft_display_settings() {}
 }  // namespace platf

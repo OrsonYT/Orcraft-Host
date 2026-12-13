@@ -847,6 +847,8 @@ namespace display_device {
         return;
       }
 
+      platf::restore_orcraft_display_settings();
+
       // Note: by default the executor function is immediately executed in the calling thread. With delay, we want to avoid that.
 #ifdef SUNSHINE_TESTS
       const auto retry_interval {DD_DATA.test_retry_interval.value_or(DEFAULT_RETRY_INTERVAL)};
@@ -959,6 +961,7 @@ namespace display_device {
     if (const auto *disabled {std::get_if<configuration_disabled_tag_t>(&result)}; disabled) {
       BOOST_LOG(info) << "Display device configuration is disabled. Reverting any active display device configuration.";
       revert_configuration();
+      platf::apply_pending_orcraft_display_settings();
       return;
     }
 
@@ -985,6 +988,7 @@ namespace display_device {
       const auto result {settings_iface.applySettings(config)};
       if (result == Ok) {
         BOOST_LOG(info) << "Display device configuration applied successfully.";
+        platf::apply_pending_orcraft_display_settings();
       } else if (result == ApiTemporarilyUnavailable) {
         BOOST_LOG(warning) << "Display device configuration API is temporarily unavailable. Will retry.";
       } else {
