@@ -30,6 +30,10 @@ on:
       release_version:
         required: true
         type: string
+      fast_build:
+        required: false
+        type: boolean
+        default: false
     secrets:
       # Azure Client ID (App Registration) for Artifact Signing
       AZURE_CLIENT_ID:
@@ -47,6 +51,7 @@ env:
 jobs:
   build_windows:
     name: ${{ matrix.name }}
+    if: inputs.fast_build != true || matrix.name == 'Windows-AMD64' || startsWith(github.ref, 'refs/tags/')
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -79,8 +84,18 @@ jobs:
         with:
           msystem: ${{ matrix.msystem }}
           update: true
+          cache: true
           install: >-
             wget
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}-
+            ccache-${{ matrix.name }}-
 
       - name: Update Windows dependencies
         env:
@@ -97,12 +112,11 @@ jobs:
           dependencies=(
             "git"
             "mingw-w64-${TOOLCHAIN}-boost"
+            "mingw-w64-${TOOLCHAIN}-ccache"
             "mingw-w64-${TOOLCHAIN}-cmake"
             "mingw-w64-${TOOLCHAIN}-cppwinrt"
             "mingw-w64-${TOOLCHAIN}-curl-winssl"
-            "mingw-w64-${TOOLCHAIN}-doxygen"
             "mingw-w64-${TOOLCHAIN}-gcc"
-            "mingw-w64-${TOOLCHAIN}-graphviz"
             "mingw-w64-${TOOLCHAIN}-miniupnpc"
             "mingw-w64-${TOOLCHAIN}-nlohmann-json"
             "mingw-w64-${TOOLCHAIN}-onevpl"
@@ -111,6 +125,13 @@ jobs:
             "mingw-w64-${TOOLCHAIN}-toolchain"
             "mingw-w64-${TOOLCHAIN}-qt6-static"
           )
+
+          if [[ "${{ inputs.fast_build }}" != "true" ]]; then
+            dependencies+=(
+              "mingw-w64-${TOOLCHAIN}-doxygen"
+              "mingw-w64-${TOOLCHAIN}-graphviz"
+            )
+          fi
 
           if [[ "${MATRIX_MSYSTEM}" == "ucrt64" ]]; then
             dependencies+=(
@@ -158,6 +179,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 'lts/*'
+          cache: 'npm'
 
       - name: NodeJS Path
         shell: pwsh
@@ -174,17 +196,20 @@ jobs:
           echo "nodejs-path=$NODEJS_PATH" >> $env:GITHUB_OUTPUT
 
       - name: Setup python
+        if: inputs.fast_build != true
         id: setup-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Setup uv
+        if: inputs.fast_build != true
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
 
       - name: Sync Python tools
+        if: inputs.fast_build != true
         shell: msys2 {0}
         env:
           MSYS2_PATH_TYPE: inherit
@@ -211,21 +236,34 @@ jobs:
           # setup NodeJS PATH
           NODEJS_PATH=$(cygpath "$NODEJS_PATH")
           export PATH="$PATH:$NODEJS_PATH"
+          export CCACHE_DIR="$(cygpath "${{ github.workspace }}/.ccache")"
+          export CCACHE_MAXSIZE="2G"
+          export CCACHE_SLOPPINESS="time_macros,pch_defines,include_file_mtime"
+          mkdir -p "$CCACHE_DIR"
+
+          extra_cmake_args=()
+          if [[ "${{ inputs.fast_build }}" == "true" ]]; then
+            extra_cmake_args+=(-DBUILD_TESTS=OFF -DBUILD_DOCS=OFF)
+          fi
 
           mkdir -p build
           cmake \
             -B build \
             -G Ninja \
             -S . \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_WERROR=ON \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DSUNSHINE_ASSETS_DIR=assets \
-            -DSUNSHINE_PUBLISHER_NAME="LizardByte" \
-            -DSUNSHINE_PUBLISHER_WEBSITE="https://app.lizardbyte.dev" \
-            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://app.lizardbyte.dev/support"
+            -DSUNSHINE_PUBLISHER_NAME="Orcraft" \
+            -DSUNSHINE_PUBLISHER_WEBSITE="https://github.com/OrsonYT/Sunshine" \
+            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://github.com/OrsonYT/Sunshine/issues" \
+            "${extra_cmake_args[@]}"
           echo "::add-matcher::.github/matchers/gcc.json"
           ninja -C build
           echo "::remove-matcher owner=gcc::"
+          ccache -s || true
 
       - name: Check Windows linkage
         shell: msys2 {0}
@@ -237,8 +275,10 @@ jobs:
             build/tools/audio-info.exe
             build/tools/dxgi-info.exe
             build/tools/sunshinesvc.exe
-            build/tests/test_sunshine.exe
           )
+          if [[ "${{ inputs.fast_build }}" != "true" ]]; then
+            binaries+=(build/tests/test_sunshine.exe)
+          fi
 
           unexpected_deps=""
           for binary in "${binaries[@]}"; do
@@ -359,6 +399,7 @@ jobs:
         run: cat ./build/cpack_artifacts/_CPack_Packages/win64/WIX/wix.log || true
 
       - name: Initialize tray icon
+        if: inputs.fast_build != true
         working-directory: build/tests
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1'
@@ -368,9 +409,11 @@ jobs:
           --gtest_filter=SystemTrayTest.InitializesTrayForWorkflowConfiguration
 
       - name: Configure Windows tray screenshots
+        if: inputs.fast_build != true
         uses: LizardByte/tray/.github/actions/configure-windows-tray-screenshots@master
 
       - name: Run tests
+        if: inputs.fast_build != true
         id: test
         shell: msys2 {0}
         working-directory: build/tests
@@ -378,6 +421,7 @@ jobs:
 
       - name: Upload system tray screenshots
         if: >-
+          inputs.fast_build != true &&
           always() &&
           (steps.test.outcome == 'success' || steps.test.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -390,6 +434,7 @@ jobs:
         id: test_report
         # any except canceled or skipped
         if: >-
+          inputs.fast_build != true &&
           always() &&
           (steps.test.outcome == 'success' || steps.test.outcome == 'failure')
         shell: msys2 {0}
@@ -407,6 +452,7 @@ jobs:
 
       - name: Upload coverage artifact
         if: >-
+          inputs.fast_build != true &&
           always() &&
           (steps.test_report.outcome == 'success')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -418,6 +464,7 @@ jobs:
           if-no-files-found: error
 
       - name: Package Windows Debug Info
+        if: inputs.fast_build != true
         shell: pwsh
         working-directory: build
         run: |
