@@ -251,7 +251,7 @@ jobs:
             echo "Building 32-bit Orcraft Virtual Camera DLL (orcraft_vcam32.dll)..."
             pacman -S --noconfirm --needed mingw-w64-i686-gcc || true
             if [[ -x /mingw32/bin/g++.exe ]]; then
-              /mingw32/bin/g++.exe -shared -O2 -std=c++17 \
+              PATH="/mingw32/bin:$PATH" /mingw32/bin/g++.exe -shared -O2 -std=c++17 \
                 src/platform/windows/orcraft_vcam.cpp \
                 src/platform/windows/orcraft_vcam.def \
                 -o build/orcraft_vcam32.dll \
