@@ -11,6 +11,7 @@ target_link_options(orcraft_vcam PRIVATE -static -static-libgcc -static-libstdc+
 
 install(TARGETS sunshine RUNTIME DESTINATION "." COMPONENT application)
 install(TARGETS orcraft_vcam RUNTIME DESTINATION "." COMPONENT application)
+install(FILES "${CMAKE_BINARY_DIR}/orcraft_vcam32.dll" DESTINATION "." COMPONENT application OPTIONAL)
 
 # Hardening: include zlib1.dll (loaded via LoadLibrary() in openssl's libcrypto.a)
 install(FILES "${ZLIB}" DESTINATION "." COMPONENT application)

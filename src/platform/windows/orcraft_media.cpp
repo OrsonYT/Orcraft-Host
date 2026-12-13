@@ -522,43 +522,63 @@ namespace platf {
       wchar_t exe_path[MAX_PATH] = {};
       DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
       if (len == 0 || len >= MAX_PATH) return;
-      std::filesystem::path dll_path = std::filesystem::path(exe_path).parent_path() / L"orcraft_vcam.dll";
+      const auto base_dir = std::filesystem::path(exe_path).parent_path();
+      std::filesystem::path dll64_path = base_dir / L"orcraft_vcam.dll";
+      std::filesystem::path dll32_path = base_dir / L"orcraft_vcam32.dll";
       std::error_code ec;
-      if (!std::filesystem::exists(dll_path, ec)) {
-        BOOST_LOG(warning) << "orcraft_vcam.dll not found next to sunshine.exe"sv;
-        return;
-      }
 
-      // First try direct in-process registration so we get exact error diagnostics and avoid Session 0 regsvr32 quirks
-      HMODULE mod = LoadLibraryW(dll_path.c_str());
-      if (mod) {
-        using DllRegisterServerFn = HRESULT(STDAPICALLTYPE *)();
-        auto fn = reinterpret_cast<DllRegisterServerFn>(GetProcAddress(mod, "DllRegisterServer"));
-        if (fn) {
-          HRESULT hr = fn();
-          if (SUCCEEDED(hr)) {
-            BOOST_LOG(info) << "Registered Orcraft Streaming Camera DirectShow filter in-process"sv;
-            FreeLibrary(mod);
-            return;
+      // 1. Register 64-bit virtual camera filter (in-process + fallback regsvr32)
+      if (std::filesystem::exists(dll64_path, ec)) {
+        bool ok64 = false;
+        HMODULE mod = LoadLibraryW(dll64_path.c_str());
+        if (mod) {
+          using DllRegisterServerFn = HRESULT(STDAPICALLTYPE *)();
+          auto fn = reinterpret_cast<DllRegisterServerFn>(GetProcAddress(mod, "DllRegisterServer"));
+          if (fn) {
+            HRESULT hr = fn();
+            if (SUCCEEDED(hr)) {
+              BOOST_LOG(info) << "Registered 64-bit Orcraft Streaming Camera DirectShow filter in-process"sv;
+              ok64 = true;
+            } else {
+              BOOST_LOG(warning) << "orcraft_vcam.dll DllRegisterServer failed: 0x"sv << std::hex << hr << std::dec;
+            }
           }
-          BOOST_LOG(warning) << "orcraft_vcam.dll DllRegisterServer failed: 0x"sv << std::hex << hr << std::dec;
+          FreeLibrary(mod);
+        } else {
+          BOOST_LOG(warning) << "LoadLibraryW(orcraft_vcam.dll) failed with error "sv << GetLastError();
         }
-        FreeLibrary(mod);
+        if (!ok64) {
+          std::wstring cmd = L"regsvr32.exe /s \"" + dll64_path.wstring() + L"\"";
+          STARTUPINFOW si {};
+          si.cb = sizeof(si);
+          PROCESS_INFORMATION pi {};
+          if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, 4000);
+            DWORD exit_code = 0;
+            GetExitCodeProcess(pi.hProcess, &exit_code);
+            BOOST_LOG(info) << "regsvr32 orcraft_vcam.dll exit code: "sv << exit_code;
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+          }
+        }
       } else {
-        BOOST_LOG(warning) << "LoadLibraryW(orcraft_vcam.dll) failed with error "sv << GetLastError();
+        BOOST_LOG(warning) << "orcraft_vcam.dll not found next to sunshine.exe"sv;
       }
 
-      std::wstring cmd = L"regsvr32.exe /s \"" + dll_path.wstring() + L"\"";
-      STARTUPINFOW si {};
-      si.cb = sizeof(si);
-      PROCESS_INFORMATION pi {};
-      if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, 4000);
-        DWORD exit_code = 0;
-        GetExitCodeProcess(pi.hProcess, &exit_code);
-        BOOST_LOG(info) << "regsvr32 orcraft_vcam.dll exit code: "sv << exit_code;
-        CloseHandle(pi.hProcess);
-        CloseHandle(pi.hThread);
+      // 2. Register 32-bit virtual camera filter via SysWOW64\regsvr32.exe (for 32-bit apps like older Discord installs)
+      if (std::filesystem::exists(dll32_path, ec)) {
+        std::wstring cmd = L"C:\\Windows\\SysWOW64\\regsvr32.exe /s \"" + dll32_path.wstring() + L"\"";
+        STARTUPINFOW si {};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi {};
+        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+          WaitForSingleObject(pi.hProcess, 4000);
+          DWORD exit_code = 0;
+          GetExitCodeProcess(pi.hProcess, &exit_code);
+          BOOST_LOG(info) << "SysWOW64 regsvr32 orcraft_vcam32.dll exit code: "sv << exit_code;
+          CloseHandle(pi.hProcess);
+          CloseHandle(pi.hThread);
+        }
       }
     }
 

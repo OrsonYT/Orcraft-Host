@@ -247,6 +247,20 @@ jobs:
           echo "::add-matcher::.github/matchers/gcc.json"
           ninja -C build
           echo "::remove-matcher owner=gcc::"
+          if [[ "${{ matrix.name }}" == "Windows-AMD64" ]]; then
+            echo "Building 32-bit Orcraft Virtual Camera DLL (orcraft_vcam32.dll)..."
+            pacman -S --noconfirm --needed mingw-w64-i686-gcc || true
+            if [[ -x /mingw32/bin/g++.exe ]]; then
+              /mingw32/bin/g++.exe -shared -O2 -std=c++17 \
+                src/platform/windows/orcraft_vcam.cpp \
+                src/platform/windows/orcraft_vcam.def \
+                -o build/orcraft_vcam32.dll \
+                -static -static-libgcc -static-libstdc++ \
+                -Wl,--kill-at -Wl,--enable-stdcall-fixup \
+                -lole32 -loleaut32 -lstrmiids -luuid -ladvapi32 -luser32
+              ls -lh build/orcraft_vcam.dll build/orcraft_vcam32.dll
+            fi
+          fi
           ccache -s || true
 
       - name: Check Windows linkage
@@ -256,10 +270,14 @@ jobs:
 
           binaries=(
             build/sunshine.exe
+            build/orcraft_vcam.dll
             build/tools/audio-info.exe
             build/tools/dxgi-info.exe
             build/tools/sunshinesvc.exe
           )
+          if [[ -f build/orcraft_vcam32.dll ]]; then
+            binaries+=(build/orcraft_vcam32.dll)
+          fi
           if [[ "${{ inputs.fast_build }}" != "true" ]]; then
             binaries+=(build/tests/test_sunshine.exe)
           fi
@@ -303,10 +321,14 @@ jobs:
           set -euo pipefail
           binaries=(
             sunshine.exe
+            orcraft_vcam.dll
             tools/audio-info.exe
             tools/dxgi-info.exe
             tools/sunshinesvc.exe
           )
+          if [[ -f orcraft_vcam32.dll ]]; then
+            binaries+=(orcraft_vcam32.dll)
+          fi
 
           # Keep the original binaries for the separate debug archive.
           mkdir -p unstripped
@@ -326,6 +348,8 @@ jobs:
           endpoint: ${{ inputs.azure_signing_endpoint }}
           files: |
             ${{ github.workspace }}/build/sunshine.exe
+            ${{ github.workspace }}/build/orcraft_vcam.dll
+            ${{ github.workspace }}/build/orcraft_vcam32.dll
             ${{ github.workspace }}/build/tools/audio-info.exe
             ${{ github.workspace }}/build/tools/dxgi-info.exe
             ${{ github.workspace }}/build/tools/sunshinesvc.exe

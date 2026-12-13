@@ -422,6 +422,18 @@ if ($Action -eq "install") {
         -Emoji "🚀"
     Write-Information ""
 
+    # 6. Register Orcraft Virtual Camera DirectShow filters (64-bit & 32-bit)
+    $vcam64 = Join-Path $RootDir "orcraft_vcam.dll"
+    $vcam32 = Join-Path $RootDir "orcraft_vcam32.dll"
+    if (Test-Path $vcam64) {
+        Write-LogMessage -Message "📷 Registering 64-bit Orcraft Streaming Camera..." -Level "Step"
+        Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList "/s", "`"$vcam64`"" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $vcam32) {
+        Write-LogMessage -Message "📷 Registering 32-bit Orcraft Streaming Camera..." -Level "Step"
+        Start-Process -FilePath "$env:SystemRoot\SysWOW64\regsvr32.exe" -ArgumentList "/s", "`"$vcam32`"" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+    }
+
     Write-Progress -Activity "Installing Sunshine" -Completed
     Write-FramedText -Message "✓ Sunshine installation completed successfully!" -Level "Success"
 
@@ -502,6 +514,16 @@ if ($Action -eq "install") {
         -Description "Removing from PATH" `
         -Emoji "📁"
     Write-Information ""
+
+    # Unregister Orcraft Virtual Camera DirectShow filters (64-bit & 32-bit)
+    $vcam64 = Join-Path $RootDir "orcraft_vcam.dll"
+    $vcam32 = Join-Path $RootDir "orcraft_vcam32.dll"
+    if (Test-Path $vcam64) {
+        Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList "/u", "/s", "`"$vcam64`"" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $vcam32) {
+        Start-Process -FilePath "$env:SystemRoot\SysWOW64\regsvr32.exe" -ArgumentList "/u", "/s", "`"$vcam32`"" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+    }
 
     Write-Progress -Activity "Uninstalling Sunshine" -Completed
     Write-FramedText `
