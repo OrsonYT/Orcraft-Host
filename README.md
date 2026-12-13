@@ -3,6 +3,9 @@
   <h1>Orcraft Host</h1>
   <p><strong>Serveur de streaming auto-hébergé basé sur <a href="https://github.com/LizardByte/Sunshine">Sunshine</a>, conçu pour l'écosystème <a href="https://github.com/OrsonYT/Orcraft-Streaming-Desktop">Orcraft Streaming</a> (basé sur <a href="https://moonlight-stream.org/">Moonlight</a>).</strong></p>
   <p>
+    <a href="https://streaming.orcraft.net">
+      <img src="https://img.shields.io/badge/Site%20Officiel-streaming.orcraft.net-6366f1?style=for-the-badge" alt="Site officiel Orcraft Streaming">
+    </a>
     <a href="https://github.com/OrsonYT/Orcraft-Host/actions/workflows/build-windows.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/OrsonYT/Orcraft-Host/build-windows.yml?branch=master&label=Windows%20Build&style=for-the-badge" alt="Build Windows">
     </a>
