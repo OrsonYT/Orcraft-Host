@@ -1176,7 +1176,9 @@ namespace platf::audio {
      */
     audio_control_t::match_fields_list_t match_steam_speakers() {
       return {
-        {match_field_e::adapter_friendly_name, L"Steam Streaming Speakers"}
+        {match_field_e::adapter_friendly_name, L"Steam Streaming Speakers"},
+        {match_field_e::adapter_friendly_name, L"Orcraft Streaming Speakers"},
+        {match_field_e::device_description, L"Orcraft Streaming Speakers"}
       };
     }
 
@@ -1645,6 +1647,9 @@ namespace platf {
     if (audio_ctrl.init() == 0) {
       audio_ctrl.reset_default_device();
     }
+
+    extern void brand_orcraft_audio_devices();
+    brand_orcraft_audio_devices();
 
     return co_init;
   }

@@ -822,11 +822,11 @@ STDAPI DllRegisterServer() {
     return E_FAIL;
   }
 
-  // Register CLSID\InprocServer32
+  // Register CLSID\InprocServer32 in HKLM\SOFTWARE\Classes so it works reliably from Session 0 SYSTEM
   wchar_t key_path[256] = {};
-  wsprintfW(key_path, L"CLSID\\%s", clsid_str);
+  wsprintfW(key_path, L"SOFTWARE\\Classes\\CLSID\\%s", clsid_str);
   HKEY hkey = nullptr;
-  if (RegCreateKeyExW(HKEY_CLASSES_ROOT, key_path, 0, nullptr, 0, KEY_WRITE, nullptr, &hkey, nullptr) == ERROR_SUCCESS) {
+  if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, key_path, 0, nullptr, 0, KEY_WRITE, nullptr, &hkey, nullptr) == ERROR_SUCCESS) {
     const wchar_t *name = L"Orcraft Streaming Camera";
     RegSetValueExW(hkey, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE *>(name), static_cast<DWORD>((wcslen(name) + 1) * sizeof(wchar_t)));
     HKEY inproc = nullptr;
@@ -839,7 +839,18 @@ STDAPI DllRegisterServer() {
     RegCloseKey(hkey);
   }
 
-  // Register under DirectShow Video Input Device Category
+  // Register directly under DirectShow Video Input Device Category Instance key (works reliably even in Session 0)
+  wchar_t inst_path[320] = {};
+  wsprintfW(inst_path, L"SOFTWARE\\Classes\\CLSID\\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\\Instance\\%s", clsid_str);
+  HKEY inst_key = nullptr;
+  if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, inst_path, 0, nullptr, 0, KEY_WRITE, nullptr, &inst_key, nullptr) == ERROR_SUCCESS) {
+    const wchar_t *name = L"Orcraft Streaming Camera";
+    RegSetValueExW(inst_key, L"FriendlyName", 0, REG_SZ, reinterpret_cast<const BYTE *>(name), static_cast<DWORD>((wcslen(name) + 1) * sizeof(wchar_t)));
+    RegSetValueExW(inst_key, L"CLSID", 0, REG_SZ, reinterpret_cast<const BYTE *>(clsid_str), static_cast<DWORD>((wcslen(clsid_str) + 1) * sizeof(wchar_t)));
+    RegCloseKey(inst_key);
+  }
+
+  // Also register via IFilterMapper2 (populates FilterData binary blob when available)
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   IFilterMapper2 *mapper = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_FilterMapper2, nullptr, CLSCTX_INPROC_SERVER, IID_IFilterMapper2, reinterpret_cast<void **>(&mapper));
@@ -860,7 +871,7 @@ STDAPI DllRegisterServer() {
     rf2.cPins2 = 1;
     rf2.rgPins2 = &pin_reg;
 
-    hr = mapper->RegisterFilter(
+    mapper->RegisterFilter(
       CLSID_OrcraftVirtualCamera,
       L"Orcraft Streaming Camera",
       nullptr,
@@ -871,7 +882,7 @@ STDAPI DllRegisterServer() {
     mapper->Release();
   }
   CoUninitialize();
-  return hr;
+  return S_OK;
 }
 
 STDAPI DllUnregisterServer() {
