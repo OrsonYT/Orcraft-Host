@@ -43,9 +43,10 @@ Par rapport à Sunshine officiel, **Orcraft Host** apporte :
 - Attend que `display_device::configure_display()` ait fini de désactiver l'écran physique et d'activer l'écran streamé avant d'appliquer les réglages sur l'écran actif principal (sans `CDS_UPDATEREGISTRY`, pour ne jamais réveiller l'écran physique ni casser la topologie).
 - Applique la résolution demandée (si supportée par l'écran actif) et le niveau de **mise à l'échelle Windows** (`100%` à `300%`) via l'API DisplayConfig native, tout en sauvegardant l'état d'origine pour le **restaurer automatiquement** à la fermeture du stream.
 
-### 🎙️ Microphone virtuel (`Orcraft Streaming Microphone`), 📷 Caméra virtuelle (`Orcraft Streaming Camera`) & 📋 Presse-papiers bidirectionnel
-- **Microphone virtuel** (`/orcraft/mic`) : installe/configure automatiquement **VB-Cable** renommé en **« Orcraft Streaming Microphone »** et reçoit le flux PCM UDP basse latence depuis Orcraft Streaming Desktop.
-- **Caméra virtuelle** (`/orcraft/cam`) : inclut le filtre DirectShow natif signé **`orcraft_vcam.dll`** (**« Orcraft Streaming Camera »**) alimenté en mémoire partagée par le flux vidéo reçu depuis Orcraft Streaming Desktop.
+### 🎙️ Microphone virtuel (`Orcraft Streaming Microphone`), 🔊 Haut-parleurs (`Haut-parleurs (Orcraft Streaming)`), 📷 Caméra virtuelle (`Orcraft Streaming Camera`) & 📋 Presse-papiers bidirectionnel
+- **Microphone virtuel** (`/orcraft/mic`) : installe/configure automatiquement **VB-Cable** renommé proprement (**`Orcraft Streaming Microphone`** / `Microphone`), masque automatiquement les sorties internes inutiles (`CABLE In 16ch` et `CABLE Input` hors appel) et reçoit le flux PCM UDP basse latence depuis Orcraft Streaming Desktop.
+- **Haut-parleurs virtuels** : renomme proprement le périphérique audio virtuel en **`Haut-parleurs (Orcraft Streaming)`**.
+- **Caméra virtuelle** (`/orcraft/cam` & `/orcraft/cam/frame`) : inclut le filtre DirectShow natif autonome et signé **`orcraft_vcam.dll`** (**`Orcraft Streaming Camera`**) enregistré automatiquement dès le démarrage d'Orcraft Host, alimenté en mémoire partagée par le flux vidéo HTTPS reçu depuis Orcraft Streaming Desktop.
 - **Copier-coller bidirectionnel** (`/orcraft/clipboard`) : lecture/écriture du presse-papiers Windows dans la session utilisateur interactive (`--orcraft-clipboard-get` / `--orcraft-clipboard-set`) pour tous les clients Desktop, Android et iOS.
 
 ### 🎨 Identité visuelle & Logo anneau Orcraft

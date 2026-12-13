@@ -105,7 +105,15 @@ namespace platf {
       return name;
     }
 
-    IMMDevice *find_vbcable_render_device() {
+    void set_endpoint_visibility(const wchar_t *device_id, BOOL visible) {
+      IPolicyConfig *policy = nullptr;
+      if (SUCCEEDED(CoCreateInstance(CLSID_CPolicyConfigClient, nullptr, CLSCTX_ALL, IID_IPolicyConfig, reinterpret_cast<void **>(&policy))) && policy) {
+        policy->SetEndpointVisibility(device_id, visible);
+        policy->Release();
+      }
+    }
+
+    IMMDevice *find_vbcable_render_device(bool enable_if_disabled = false) {
       IMMDeviceEnumerator *enumerator = nullptr;
       if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void **>(&enumerator))) || !enumerator) {
         return nullptr;
@@ -113,16 +121,33 @@ namespace platf {
 
       IMMDeviceCollection *collection = nullptr;
       IMMDevice *found = nullptr;
-      if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) && collection) {
+      if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE | DEVICE_STATE_DISABLED, &collection)) && collection) {
         UINT count = 0;
         collection->GetCount(&count);
         for (UINT i = 0; i < count; ++i) {
           IMMDevice *dev = nullptr;
           if (SUCCEEDED(collection->Item(i, &dev)) && dev) {
             std::wstring name = to_lower_w(get_endpoint_friendly_name(dev));
-            if (name.find(L"cable input") != std::wstring::npos ||
-                name.find(L"vb-audio virtual cable") != std::wstring::npos ||
-                name.find(L"orcraft streaming microphone") != std::wstring::npos) {
+            if (name.find(L"16ch") == std::wstring::npos &&
+                (name.find(L"cable input") != std::wstring::npos ||
+                 name.find(L"vb-audio virtual cable") != std::wstring::npos ||
+                 name.find(L"orcraft streaming microphone") != std::wstring::npos)) {
+              DWORD state = 0;
+              dev->GetState(&state);
+              if (state != DEVICE_STATE_ACTIVE && enable_if_disabled) {
+                LPWSTR dev_id = nullptr;
+                if (SUCCEEDED(dev->GetId(&dev_id)) && dev_id) {
+                  set_endpoint_visibility(dev_id, TRUE);
+                  CoTaskMemFree(dev_id);
+                  for (int w = 0; w < 15; ++w) {
+                    Sleep(100);
+                    DWORD cur_state = 0;
+                    if (SUCCEEDED(dev->GetState(&cur_state)) && cur_state == DEVICE_STATE_ACTIVE) {
+                      break;
+                    }
+                  }
+                }
+              }
               found = dev;
               break;
             }
@@ -135,18 +160,50 @@ namespace platf {
       return found;
     }
 
+    void hide_vbcable_input_endpoint() {
+      HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      IMMDeviceEnumerator *enumerator = nullptr;
+      if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void **>(&enumerator))) && enumerator) {
+        IMMDeviceCollection *col = nullptr;
+        if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &col)) && col) {
+          UINT count = 0;
+          col->GetCount(&count);
+          for (UINT i = 0; i < count; ++i) {
+            IMMDevice *dev = nullptr;
+            if (SUCCEEDED(col->Item(i, &dev)) && dev) {
+              std::wstring name = to_lower_w(get_endpoint_friendly_name(dev));
+              if (name.find(L"cable input") != std::wstring::npos ||
+                  name.find(L"cable in 16ch") != std::wstring::npos ||
+                  name.find(L"orcraft streaming microphone") != std::wstring::npos) {
+                LPWSTR dev_id = nullptr;
+                if (SUCCEEDED(dev->GetId(&dev_id)) && dev_id) {
+                  set_endpoint_visibility(dev_id, FALSE);
+                  CoTaskMemFree(dev_id);
+                }
+              }
+              dev->Release();
+            }
+          }
+          col->Release();
+        }
+        enumerator->Release();
+      }
+      if (SUCCEEDED(com_hr)) CoUninitialize();
+    }
+
     void rename_pnp_audio_adapters() {
-      // Update PnP FriendlyName under HKLM\SYSTEM\CurrentControlSet\Enum\ROOT\MEDIA (readable/writable by SYSTEM)
-      // so apps like Discord display "Orcraft Streaming Microphone" / "Orcraft Streaming Speakers" instead of
-      // "VB-Audio Virtual Cable" / "Steam Streaming Speakers".
+      // Update PnP FriendlyName under HKLM\SYSTEM\CurrentControlSet\Enum\ROOT\MEDIA (writable by SYSTEM)
+      // so Discord & Windows display:
+      //  - Microphone: "Orcraft Streaming Microphone" (adapter) / "Microphone" (desc)
+      //  - Speakers:   "Haut-parleurs (Orcraft Streaming)" (desc = "Haut-parleurs", adapter = "Orcraft Streaming")
       const wchar_t *ps_cmd =
         L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \""
         L"Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\ROOT\\MEDIA' -Recurse -ErrorAction SilentlyContinue | ForEach-Object { "
         L"  $p = $_.PSPath; $d = (Get-ItemProperty $p -ErrorAction SilentlyContinue).DeviceDesc; $f = (Get-ItemProperty $p -ErrorAction SilentlyContinue).FriendlyName; "
         L"  if (($d -like '*VB-Audio Virtual Cable*') -or ($f -like '*VB-Audio Virtual Cable*')) { "
         L"    Set-ItemProperty -Path $p -Name 'FriendlyName' -Value 'Orcraft Streaming Microphone' -ErrorAction SilentlyContinue; "
-        L"  } elseif (($d -like '*Steam Streaming Speakers*') -or ($f -like '*Steam Streaming Speakers*')) { "
-        L"    Set-ItemProperty -Path $p -Name 'FriendlyName' -Value 'Orcraft Streaming Speakers' -ErrorAction SilentlyContinue; "
+        L"  } elseif (($d -like '*Steam Streaming Speakers*') -or ($f -like '*Steam Streaming Speakers*') -or ($f -like '*Orcraft Streaming Speakers*')) { "
+        L"    Set-ItemProperty -Path $p -Name 'FriendlyName' -Value 'Orcraft Streaming' -ErrorAction SilentlyContinue; "
         L"  } "
         L"}\"";
       std::wstring cmd = ps_cmd;
@@ -160,15 +217,7 @@ namespace platf {
       }
     }
 
-    void disable_unused_audio_endpoint(const wchar_t *device_id) {
-      IPolicyConfig *policy = nullptr;
-      if (SUCCEEDED(CoCreateInstance(CLSID_CPolicyConfigClient, nullptr, CLSCTX_ALL, IID_IPolicyConfig, reinterpret_cast<void **>(&policy))) && policy) {
-        policy->SetEndpointVisibility(device_id, FALSE);
-        policy->Release();
-      }
-    }
-
-    void rename_vbcable_capture_to_orcraft() {
+    void rename_vbcable_capture_to_orcraft(bool hide_cable_input = true) {
       // Rename VB-Cable capture & Steam Streaming Speakers via Core Audio IPropertyStore + PnP adapter FriendlyName
       rename_pnp_audio_adapters();
 
@@ -184,7 +233,7 @@ namespace platf {
         6
       };
 
-      // 1. Capture endpoints: rename VB-Cable Output -> Orcraft Streaming Microphone
+      // 1. Capture endpoints: rename VB-Cable Output -> "Orcraft Streaming Microphone" (adapter) / "Microphone" (desc)
       IMMDeviceCollection *collection = nullptr;
       if (SUCCEEDED(enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &collection)) && collection) {
         UINT count = 0;
@@ -194,18 +243,25 @@ namespace platf {
           if (SUCCEEDED(collection->Item(i, &dev)) && dev) {
             std::wstring name = to_lower_w(get_endpoint_friendly_name(dev));
             if (name.find(L"cable output") != std::wstring::npos ||
-                name.find(L"vb-audio virtual cable") != std::wstring::npos) {
+                name.find(L"vb-audio virtual cable") != std::wstring::npos ||
+                name.find(L"orcraft streaming microphone") != std::wstring::npos) {
               IPropertyStore *props = nullptr;
               if (SUCCEEDED(dev->OpenPropertyStore(STGM_READWRITE, &props)) && props) {
                 PROPVARIANT pv_desc;
                 PropVariantInit(&pv_desc);
                 pv_desc.vt = VT_LPWSTR;
-                pv_desc.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming Microphone");
+                pv_desc.pwszVal = const_cast<LPWSTR>(L"Microphone");
                 props->SetValue(PKEY_Device_DeviceDesc, pv_desc);
-                props->SetValue(PKEY_AudioEndpoint_AdapterName, pv_desc);
+
+                PROPVARIANT pv_adapter;
+                PropVariantInit(&pv_adapter);
+                pv_adapter.vt = VT_LPWSTR;
+                pv_adapter.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming Microphone");
+                props->SetValue(PKEY_AudioEndpoint_AdapterName, pv_adapter);
+
                 props->Commit();
                 props->Release();
-                BOOST_LOG(info) << "Renamed VB-Cable capture endpoint to Orcraft Streaming Microphone"sv;
+                BOOST_LOG(info) << "Branded VB-Cable capture endpoint as Microphone (Orcraft Streaming Microphone)"sv;
               }
             }
             dev->Release();
@@ -214,7 +270,10 @@ namespace platf {
         collection->Release();
       }
 
-      // 2. Render endpoints: rename Steam Streaming Speakers -> Orcraft Streaming Speakers, and hide unused CABLE In 16ch
+      // 2. Render endpoints:
+      //    - Rename Steam Streaming Speakers -> "Haut-parleurs (Orcraft Streaming)"
+      //    - Always hide CABLE In 16ch
+      //    - Hide CABLE Input when virtual microphone is not actively streaming
       IMMDeviceCollection *render_col = nullptr;
       if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &render_col)) && render_col) {
         UINT count = 0;
@@ -223,25 +282,41 @@ namespace platf {
           IMMDevice *dev = nullptr;
           if (SUCCEEDED(render_col->Item(i, &dev)) && dev) {
             std::wstring name = to_lower_w(get_endpoint_friendly_name(dev));
-            if (name.find(L"steam streaming speakers") != std::wstring::npos) {
+            if (name.find(L"steam streaming speakers") != std::wstring::npos ||
+                name.find(L"orcraft streaming speakers") != std::wstring::npos) {
               IPropertyStore *props = nullptr;
               if (SUCCEEDED(dev->OpenPropertyStore(STGM_READWRITE, &props)) && props) {
-                PROPVARIANT pv_spk;
-                PropVariantInit(&pv_spk);
-                pv_spk.vt = VT_LPWSTR;
-                pv_spk.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming Speakers");
-                props->SetValue(PKEY_Device_DeviceDesc, pv_spk);
-                props->SetValue(PKEY_AudioEndpoint_AdapterName, pv_spk);
+                PROPVARIANT pv_desc;
+                PropVariantInit(&pv_desc);
+                pv_desc.vt = VT_LPWSTR;
+                pv_desc.pwszVal = const_cast<LPWSTR>(L"Haut-parleurs");
+                props->SetValue(PKEY_Device_DeviceDesc, pv_desc);
+
+                PROPVARIANT pv_adapter;
+                PropVariantInit(&pv_adapter);
+                pv_adapter.vt = VT_LPWSTR;
+                pv_adapter.pwszVal = const_cast<LPWSTR>(L"Orcraft Streaming");
+                props->SetValue(PKEY_AudioEndpoint_AdapterName, pv_adapter);
+
                 props->Commit();
                 props->Release();
-                BOOST_LOG(info) << "Renamed Steam Streaming Speakers to Orcraft Streaming Speakers"sv;
+                BOOST_LOG(info) << "Branded Steam Streaming Speakers as Haut-parleurs (Orcraft Streaming)"sv;
               }
             } else if (name.find(L"cable in 16ch") != std::wstring::npos) {
               LPWSTR dev_id = nullptr;
               if (SUCCEEDED(dev->GetId(&dev_id)) && dev_id) {
-                disable_unused_audio_endpoint(dev_id);
+                set_endpoint_visibility(dev_id, FALSE);
                 CoTaskMemFree(dev_id);
                 BOOST_LOG(info) << "Hidden unused CABLE In 16ch render endpoint"sv;
+              }
+            } else if (hide_cable_input && !mic_state().running.load() &&
+                       (name.find(L"cable input") != std::wstring::npos ||
+                        name.find(L"orcraft streaming microphone") != std::wstring::npos)) {
+              LPWSTR dev_id = nullptr;
+              if (SUCCEEDED(dev->GetId(&dev_id)) && dev_id) {
+                set_endpoint_visibility(dev_id, FALSE);
+                CoTaskMemFree(dev_id);
+                BOOST_LOG(info) << "Hidden CABLE Input render endpoint while virtual mic is idle"sv;
               }
             }
             dev->Release();
@@ -311,7 +386,7 @@ namespace platf {
     void mic_worker_loop(SOCKET sock, uint32_t token) {
       CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
-      IMMDevice *device = find_vbcable_render_device();
+      IMMDevice *device = find_vbcable_render_device(true);
       if (!device) {
         BOOST_LOG(warning) << "Orcraft Virtual Microphone: VB-Cable render endpoint not available."sv;
         CoUninitialize();
@@ -453,12 +528,35 @@ namespace platf {
         BOOST_LOG(warning) << "orcraft_vcam.dll not found next to sunshine.exe"sv;
         return;
       }
+
+      // First try direct in-process registration so we get exact error diagnostics and avoid Session 0 regsvr32 quirks
+      HMODULE mod = LoadLibraryW(dll_path.c_str());
+      if (mod) {
+        using DllRegisterServerFn = HRESULT(STDAPICALLTYPE *)();
+        auto fn = reinterpret_cast<DllRegisterServerFn>(GetProcAddress(mod, "DllRegisterServer"));
+        if (fn) {
+          HRESULT hr = fn();
+          if (SUCCEEDED(hr)) {
+            BOOST_LOG(info) << "Registered Orcraft Streaming Camera DirectShow filter in-process"sv;
+            FreeLibrary(mod);
+            return;
+          }
+          BOOST_LOG(warning) << "orcraft_vcam.dll DllRegisterServer failed: 0x"sv << std::hex << hr << std::dec;
+        }
+        FreeLibrary(mod);
+      } else {
+        BOOST_LOG(warning) << "LoadLibraryW(orcraft_vcam.dll) failed with error "sv << GetLastError();
+      }
+
       std::wstring cmd = L"regsvr32.exe /s \"" + dll_path.wstring() + L"\"";
       STARTUPINFOW si {};
       si.cb = sizeof(si);
       PROCESS_INFORMATION pi {};
       if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
         WaitForSingleObject(pi.hProcess, 4000);
+        DWORD exit_code = 0;
+        GetExitCodeProcess(pi.hProcess, &exit_code);
+        BOOST_LOG(info) << "regsvr32 orcraft_vcam.dll exit code: "sv << exit_code;
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
       }
@@ -576,6 +674,7 @@ namespace platf {
 
   void brand_orcraft_audio_devices() {
     rename_vbcable_capture_to_orcraft();
+    register_orcraft_vcam_dll();
   }
 
   bool start_orcraft_microphone(uint16_t &out_port, uint32_t &out_token, std::string &out_status) {
@@ -589,11 +688,11 @@ namespace platf {
     }
 
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    IMMDevice *dev = find_vbcable_render_device();
+    IMMDevice *dev = find_vbcable_render_device(true);
     bool has_vbcable = (dev != nullptr);
     if (dev) {
       dev->Release();
-      rename_vbcable_capture_to_orcraft();
+      rename_vbcable_capture_to_orcraft(false);
     }
     CoUninitialize();
 
@@ -658,6 +757,7 @@ namespace platf {
     }
     st.port = 0;
     st.token = 0;
+    hide_vbcable_input_endpoint();
     BOOST_LOG(info) << "Stopped Orcraft Streaming Microphone receiver"sv;
   }
 

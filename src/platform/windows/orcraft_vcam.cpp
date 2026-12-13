@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <thread>
 
 #include <windows.h>
 #include <olectl.h>
@@ -24,6 +23,13 @@
 #include <strmif.h>
 #include <amvideo.h>
 #include <uuids.h>
+
+#ifndef VFW_S_CANT_CUE
+  #define VFW_S_CANT_CUE ((HRESULT) 0x00040268L)
+#endif
+#ifndef AM_FILTER_MISC_FLAGS_IS_SOURCE
+  #define AM_FILTER_MISC_FLAGS_IS_SOURCE 0x00000002
+#endif
 
 #ifndef VFW_E_ALREADY_CONNECTED
   #define VFW_E_ALREADY_CONNECTED ((HRESULT) 0x80040204L)
@@ -328,7 +334,10 @@ namespace {
 
       if (mem_input_) {
         IMemAllocator *alloc = nullptr;
-        if (SUCCEEDED(mem_input_->GetAllocator(&alloc)) && alloc) {
+        if (FAILED(mem_input_->GetAllocator(&alloc)) || !alloc) {
+          CoCreateInstance(CLSID_MemoryAllocator, nullptr, CLSCTX_INPROC_SERVER, IID_IMemAllocator, reinterpret_cast<void **>(&alloc));
+        }
+        if (alloc) {
           ALLOCATOR_PROPERTIES req {};
           ALLOCATOR_PROPERTIES actual {};
           req.cBuffers = 2;
@@ -561,6 +570,11 @@ namespace {
       if (shm_handle) CloseHandle(shm_handle);
     }
 
+    static DWORD WINAPI stream_thread_proc(LPVOID param) {
+      static_cast<OrcraftCamPin *>(param)->stream_loop();
+      return 0;
+    }
+
     std::atomic<long> ref_;
     OrcraftCamFilter *filter_;
     IPin *connected_ = nullptr;
@@ -568,10 +582,10 @@ namespace {
     IMemAllocator *allocator_ = nullptr;
     AM_MEDIA_TYPE current_mt_ {};
     std::atomic<bool> running_ {false};
-    std::thread thread_;
+    HANDLE thread_ = nullptr;
   };
 
-  class OrcraftCamFilter final: public IBaseFilter {
+  class OrcraftCamFilter final: public IBaseFilter, public IAMFilterMiscFlags {
   public:
     OrcraftCamFilter():
         ref_(1), state_(State_Stopped) {
@@ -592,6 +606,11 @@ namespace {
       if (!ppv) return E_POINTER;
       if (riid == IID_IUnknown || riid == IID_IPersist || riid == IID_IMediaFilter || riid == IID_IBaseFilter) {
         *ppv = static_cast<IBaseFilter *>(this);
+        AddRef();
+        return S_OK;
+      }
+      if (riid == IID_IAMFilterMiscFlags) {
+        *ppv = static_cast<IAMFilterMiscFlags *>(this);
         AddRef();
         return S_OK;
       }
@@ -637,7 +656,12 @@ namespace {
     STDMETHODIMP GetState(DWORD, FILTER_STATE *State) override {
       if (!State) return E_POINTER;
       *State = state_;
-      return S_OK;
+      return (state_ == State_Paused) ? VFW_S_CANT_CUE : S_OK;
+    }
+
+    // IAMFilterMiscFlags
+    STDMETHODIMP_(ULONG) GetMiscFlags() override {
+      return AM_FILTER_MISC_FLAGS_IS_SOURCE;
     }
 
     STDMETHODIMP SetSyncSource(IReferenceClock *pClock) override {
@@ -715,15 +739,15 @@ namespace {
   void OrcraftCamPin::start_streaming() {
     if (running_.exchange(true)) return;
     if (allocator_) allocator_->Commit();
-    thread_ = std::thread([this]() {
-      stream_loop();
-    });
+    thread_ = CreateThread(nullptr, 0, &OrcraftCamPin::stream_thread_proc, this, 0, nullptr);
   }
 
   void OrcraftCamPin::stop_streaming() {
     if (!running_.exchange(false)) return;
-    if (thread_.joinable()) {
-      thread_.join();
+    if (thread_) {
+      WaitForSingleObject(thread_, 3000);
+      CloseHandle(thread_);
+      thread_ = nullptr;
     }
     if (allocator_) allocator_->Decommit();
   }
@@ -839,19 +863,15 @@ STDAPI DllRegisterServer() {
     RegCloseKey(hkey);
   }
 
-  // Register directly under DirectShow Video Input Device Category Instance key (works reliably even in Session 0)
-  wchar_t inst_path[320] = {};
-  wsprintfW(inst_path, L"SOFTWARE\\Classes\\CLSID\\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\\Instance\\%s", clsid_str);
-  HKEY inst_key = nullptr;
-  if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, inst_path, 0, nullptr, 0, KEY_WRITE, nullptr, &inst_key, nullptr) == ERROR_SUCCESS) {
-    const wchar_t *name = L"Orcraft Streaming Camera";
-    RegSetValueExW(inst_key, L"FriendlyName", 0, REG_SZ, reinterpret_cast<const BYTE *>(name), static_cast<DWORD>((wcslen(name) + 1) * sizeof(wchar_t)));
-    RegSetValueExW(inst_key, L"CLSID", 0, REG_SZ, reinterpret_cast<const BYTE *>(clsid_str), static_cast<DWORD>((wcslen(clsid_str) + 1) * sizeof(wchar_t)));
-    RegCloseKey(inst_key);
-  }
+  // Clean up any old duplicate instance key under VideoInputDeviceCategory
+  RegDeleteKeyW(
+    HKEY_LOCAL_MACHINE,
+    L"SOFTWARE\\Classes\\CLSID\\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\\Instance\\Orcraft Streaming Camera"
+  );
 
-  // Also register via IFilterMapper2 (populates FilterData binary blob when available)
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  // Register via IFilterMapper2 using clsid_str as the instance name so there is exactly one clean entry with FilterData
+  HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  bool mapper_ok = false;
   IFilterMapper2 *mapper = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_FilterMapper2, nullptr, CLSCTX_INPROC_SERVER, IID_IFilterMapper2, reinterpret_cast<void **>(&mapper));
   if (SUCCEEDED(hr) && mapper) {
@@ -871,17 +891,33 @@ STDAPI DllRegisterServer() {
     rf2.cPins2 = 1;
     rf2.rgPins2 = &pin_reg;
 
-    mapper->RegisterFilter(
+    HRESULT reg_hr = mapper->RegisterFilter(
       CLSID_OrcraftVirtualCamera,
       L"Orcraft Streaming Camera",
       nullptr,
       &CLSID_VideoInputDeviceCategory,
-      L"Orcraft Streaming Camera",
+      clsid_str,
       &rf2
     );
+    mapper_ok = SUCCEEDED(reg_hr);
     mapper->Release();
   }
-  CoUninitialize();
+  if (SUCCEEDED(com_hr)) {
+    CoUninitialize();
+  }
+
+  // Fallback: ensure the DirectShow Video Input Device Category Instance key exists even if IFilterMapper2 failed
+  if (!mapper_ok) {
+    wchar_t inst_path[320] = {};
+    wsprintfW(inst_path, L"SOFTWARE\\Classes\\CLSID\\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\\Instance\\%s", clsid_str);
+    HKEY inst_key = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, inst_path, 0, nullptr, 0, KEY_WRITE, nullptr, &inst_key, nullptr) == ERROR_SUCCESS) {
+      const wchar_t *name = L"Orcraft Streaming Camera";
+      RegSetValueExW(inst_key, L"FriendlyName", 0, REG_SZ, reinterpret_cast<const BYTE *>(name), static_cast<DWORD>((wcslen(name) + 1) * sizeof(wchar_t)));
+      RegSetValueExW(inst_key, L"CLSID", 0, REG_SZ, reinterpret_cast<const BYTE *>(clsid_str), static_cast<DWORD>((wcslen(clsid_str) + 1) * sizeof(wchar_t)));
+      RegCloseKey(inst_key);
+    }
+  }
   return S_OK;
 }
 

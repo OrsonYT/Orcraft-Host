@@ -7,7 +7,7 @@ set_target_properties(orcraft_vcam PROPERTIES
         OUTPUT_NAME "orcraft_vcam"
         CXX_STANDARD 17)
 target_link_libraries(orcraft_vcam PRIVATE ole32 oleaut32 strmiids uuid advapi32 user32)
-target_link_options(orcraft_vcam PRIVATE -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
+target_link_options(orcraft_vcam PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
 
 install(TARGETS sunshine RUNTIME DESTINATION "." COMPONENT application)
 install(TARGETS orcraft_vcam RUNTIME DESTINATION "." COMPONENT application)

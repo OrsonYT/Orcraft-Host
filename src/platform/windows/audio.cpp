@@ -1177,6 +1177,7 @@ namespace platf::audio {
     audio_control_t::match_fields_list_t match_steam_speakers() {
       return {
         {match_field_e::adapter_friendly_name, L"Steam Streaming Speakers"},
+        {match_field_e::adapter_friendly_name, L"Orcraft Streaming"},
         {match_field_e::adapter_friendly_name, L"Orcraft Streaming Speakers"},
         {match_field_e::device_description, L"Orcraft Streaming Speakers"}
       };
