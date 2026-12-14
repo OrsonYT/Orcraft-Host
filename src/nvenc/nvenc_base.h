@@ -92,6 +92,8 @@ namespace NVENC_NAMESPACE {
      */
     bool invalidate_ref_frames(uint64_t first_frame, uint64_t last_frame) override;
 
+    bool set_bitrate_kbps(int bitrate_kbps) override;
+
   protected:
     /**
      * @brief Required. Used for loading NvEnc library and setting `nvenc` variable with `NvEncodeAPICreateInstance()`.
@@ -345,6 +347,11 @@ namespace NVENC_NAMESPACE {
     ) const;
 
     NV_ENC_OUTPUT_PTR output_bitstream = nullptr;
+    NV_ENC_INITIALIZE_PARAMS saved_init_params {};
+    NV_ENC_CONFIG saved_enc_config {};
+    int saved_framerate = 60;
+    int saved_vbv_increase = 0;
+    bool has_saved_config = false;
 
     struct {
       uint64_t last_encoded_frame_index = 0;

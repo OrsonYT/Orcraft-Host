@@ -547,6 +547,7 @@ namespace video {
     int inject;  ///< Number of upcoming IDR frames that should receive rewritten parameter sets.
 
     frame_timestamp_queue_t frame_timestamps;  ///< Capture timestamps of in-flight frames keyed by pts, awaiting their encoded packets.
+    uint64_t applied_bitrate_gen = 0;  ///< Generation counter of last applied dynamic bitrate.
   };
 
   /**
@@ -621,6 +622,15 @@ namespace video {
       force_idr = false;
       return result;
     }
+
+    bool set_bitrate_kbps(int bitrate_kbps) {
+      if (!device || !device->nvenc) {
+        return false;
+      }
+      return device->nvenc->set_bitrate_kbps(bitrate_kbps);
+    }
+
+    uint64_t applied_bitrate_gen = 0;
 
   private:
     std::unique_ptr<platf::nvenc_encode_device_t> device;
@@ -2225,10 +2235,49 @@ namespace video {
    * @param frame_timestamp Frame timestamp.
    * @return 0 when the frame is encoded and queued; nonzero on encoder failure.
    */
+  namespace {
+    std::atomic<int> g_dynamic_bitrate_kbps {0};
+    std::atomic<uint64_t> g_dynamic_bitrate_gen {1};
+  }  // namespace
+
+  void set_dynamic_bitrate_kbps(int bitrate_kbps) {
+    int clamped = std::clamp(bitrate_kbps, 500, 500000);
+    if (config::video.max_bitrate > 0) {
+      clamped = std::min(clamped, config::video.max_bitrate);
+    }
+    g_dynamic_bitrate_kbps.store(clamped, std::memory_order_relaxed);
+    g_dynamic_bitrate_gen.fetch_add(1, std::memory_order_release);
+    BOOST_LOG(info) << "Orcraft: requested live bitrate change to " << clamped << " kbps";
+  }
+
   int encode(int64_t frame_nr, encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, stream::session_t *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp) {
+    const uint64_t cur_gen = g_dynamic_bitrate_gen.load(std::memory_order_acquire);
     if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(&session)) {
+      if (avcodec_session->applied_bitrate_gen == 0) {
+        avcodec_session->applied_bitrate_gen = cur_gen;
+      } else if (cur_gen != avcodec_session->applied_bitrate_gen) {
+        avcodec_session->applied_bitrate_gen = cur_gen;
+        const int kbps = g_dynamic_bitrate_kbps.load(std::memory_order_relaxed);
+        if (kbps > 0 && avcodec_session->avcodec_ctx) {
+          const int64_t bps = static_cast<int64_t>(kbps) * 1000;
+          avcodec_session->avcodec_ctx->bit_rate = bps;
+          avcodec_session->avcodec_ctx->rc_max_rate = bps;
+          const int fps = std::max(1, avcodec_session->avcodec_ctx->framerate.num > 0 ? avcodec_session->avcodec_ctx->framerate.num : 60);
+          avcodec_session->avcodec_ctx->rc_buffer_size = static_cast<int>(bps / fps);
+          BOOST_LOG(info) << "FFmpeg: live bitrate updated to " << kbps << " kbps";
+        }
+      }
       return encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, frame_timestamp);
     } else if (auto nvenc_session = dynamic_cast<nvenc_encode_session_t *>(&session)) {
+      if (nvenc_session->applied_bitrate_gen == 0) {
+        nvenc_session->applied_bitrate_gen = cur_gen;
+      } else if (cur_gen != nvenc_session->applied_bitrate_gen) {
+        nvenc_session->applied_bitrate_gen = cur_gen;
+        const int kbps = g_dynamic_bitrate_kbps.load(std::memory_order_relaxed);
+        if (kbps > 0) {
+          nvenc_session->set_bitrate_kbps(kbps);
+        }
+      }
       return encode_nvenc(frame_nr, *nvenc_session, packets, channel_data, frame_timestamp);
     } else if (auto vt_session = dynamic_cast<vt_encode_session_t *>(&session)) {
       return encode_vt(frame_nr, *vt_session, packets, channel_data, frame_timestamp);

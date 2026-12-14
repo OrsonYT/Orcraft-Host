@@ -71,6 +71,11 @@ namespace video {
    */
   input::touch_port_t make_port(platf::display_t *display, const config_t &config);
 
+  /**
+   * @brief Dynamically update the active stream video bitrate in kbps without restarting the stream.
+   */
+  void set_dynamic_bitrate_kbps(int bitrate_kbps);
+
   namespace amf {
 
     /**

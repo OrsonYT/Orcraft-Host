@@ -1676,6 +1676,35 @@ namespace nvhttp {
     tree.put("root.<xmlattr>.status_code", 200);
   }
 
+  void orcraft_bitrate(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    pt::ptree tree;
+    auto g = util::fail_guard([&tree, &response]() {
+      std::ostringstream data;
+      pt::write_xml(data, tree);
+      response->write(data.str());
+      response->close_connection_after_response = true;
+    });
+
+    auto args = request->parse_query_string();
+    auto it = args.find("bitrate");
+    int bitrate = 0;
+    if (it != args.end()) {
+      try {
+        bitrate = std::stoi(it->second);
+      } catch (...) {
+        bitrate = 0;
+      }
+    }
+    if (bitrate >= 500) {
+      video::set_dynamic_bitrate_kbps(bitrate);
+      tree.put("root.<xmlattr>.status_code", 200);
+      tree.put("root.<xmlattr>.bitrate", bitrate);
+    } else {
+      tree.put("root.<xmlattr>.status_code", 400);
+    }
+  }
+
   void orcraft_clipboard_get(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
     std::string text = platf::get_orcraft_clipboard_text();
@@ -1927,6 +1956,7 @@ namespace nvhttp {
     https_server.resource["^/cancel$"]["GET"] = cancel;
     https_server.resource["^/orcraft/touchkeyboard$"]["GET"] = touchkeyboard;
     https_server.resource["^/orcraft/display$"]["GET"] = orcraft_display;
+    https_server.resource["^/orcraft/bitrate$"]["GET"] = orcraft_bitrate;
     https_server.resource["^/orcraft/clipboard$"]["GET"] = orcraft_clipboard_get;
     https_server.resource["^/orcraft/clipboard$"]["POST"] = orcraft_clipboard_post;
     https_server.resource["^/orcraft/mic$"]["GET"] = orcraft_mic;

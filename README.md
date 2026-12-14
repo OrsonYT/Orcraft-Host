@@ -48,6 +48,7 @@ Par rapport à Sunshine officiel, **Orcraft Host** apporte :
 - **Haut-parleurs virtuels** : renomme proprement le périphérique audio virtuel en **`Haut-parleurs (Orcraft Streaming)`**.
 - **Caméra virtuelle** (`/orcraft/cam` & `/orcraft/cam/frame`) : inclut les filtres DirectShow natifs autonomes et signés **64-bit (`orcraft_vcam.dll`) et 32-bit (`orcraft_vcam32.dll`)** (**`Orcraft Streaming Camera`**) compatibles avec Discord, OBS, Zoom, Chrome et toutes les applications Windows, avec décodage JPEG matériel/natif via **Windows Imaging Component (WIC)** vers mémoire partagée.
 - **Spécifications matérielles automatiques (`<OrcraftSpecs>`)** : transmet automatiquement le processeur et la carte graphique dédiée (en ignorant les GPU intégrés lorsqu'un GPU dédié est présent, ex. `Intel Core Ultra 9 / NVIDIA RTX 5070`) dans `/serverinfo` pour l'affichage sur les cartes PC de tous les clients Orcraft Streaming.
+- **Bitrate vidéo en direct & adaptatif (`/orcraft/bitrate`)** : permet de modifier instantanément le bitrate en cours de stream sans redémarrer la session (`nvEncReconfigureEncoder` sur NVENC / mise à jour live FFmpeg), utilisé par le curseur de bitrate en direct et le mode **Bitrate adaptatif** sur Desktop, Android et iOS.
 - **Copier-coller bidirectionnel** (`/orcraft/clipboard`) : lecture/écriture du presse-papiers Windows dans la session utilisateur interactive (`--orcraft-clipboard-get` / `--orcraft-clipboard-set`) pour tous les clients Desktop, Android et iOS.
 
 ### 🎨 Identité visuelle & Logo anneau Orcraft

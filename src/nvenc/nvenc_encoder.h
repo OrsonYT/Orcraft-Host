@@ -70,6 +70,17 @@ namespace nvenc {
      * @return `true` on success, `false` on error.
      */
     virtual bool invalidate_ref_frames(std::uint64_t first_frame, std::uint64_t last_frame) = 0;
+
+    /**
+     * @brief Dynamically update the target bitrate in kbps without restarting the stream.
+     *
+     * @param bitrate_kbps Target bitrate in kilobits per second.
+     * @return `true` on success, `false` if unsupported or failed.
+     */
+    virtual bool set_bitrate_kbps(int bitrate_kbps) {
+      (void) bitrate_kbps;
+      return false;
+    }
   };
 
 }  // namespace nvenc

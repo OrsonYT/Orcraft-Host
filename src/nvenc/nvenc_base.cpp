@@ -676,12 +676,46 @@ namespace NVENC_NAMESPACE {
                      << frame_size_format % (client_config.bitrate / 8. / client_config.framerate) << " kB";
     log_created_encoder(init_params, enc_config, config, client_config, buffer_format);
 
+    saved_init_params = init_params;
+    saved_enc_config = enc_config;
+    saved_init_params.encodeConfig = &saved_enc_config;
+    saved_framerate = std::max(1, client_config.framerate);
+    saved_vbv_increase = config.vbv_percentage_increase;
+    has_saved_config = true;
+
     encoder_state = {};
     fail_guard.disable();
     return true;
   }
 
+  bool nvenc_base::set_bitrate_kbps(int bitrate_kbps) {
+    if (!encoder || !nvenc || !has_saved_config || bitrate_kbps <= 0) {
+      return false;
+    }
+    const std::uint32_t bps = static_cast<std::uint32_t>(std::clamp(bitrate_kbps, 500, 500000)) * 1000U;
+    saved_enc_config.rcParams.averageBitRate = bps;
+    saved_enc_config.rcParams.maxBitRate = bps;
+    if (get_encoder_cap(saved_init_params.encodeGUID, NV_ENC_CAPS_SUPPORT_CUSTOM_VBV_BUF_SIZE)) {
+      saved_enc_config.rcParams.vbvBufferSize = bps / static_cast<std::uint32_t>(saved_framerate);
+      if (saved_vbv_increase > 0) {
+        saved_enc_config.rcParams.vbvBufferSize += saved_enc_config.rcParams.vbvBufferSize * saved_vbv_increase / 100;
+      }
+    }
+    saved_init_params.encodeConfig = &saved_enc_config;
+    NV_ENC_RECONFIGURE_PARAMS reconfig = {.version = NV_ENC_RECONFIGURE_PARAMS_VER};
+    reconfig.reInitEncodeParams = saved_init_params;
+    reconfig.resetEncoder = 0;
+    reconfig.forceIDR = 0;
+    if (nvenc_failed(nvenc->nvEncReconfigureEncoder(encoder, &reconfig))) {
+      BOOST_LOG(warning) << "NvEnc: NvEncReconfigureEncoder() failed: " << last_nvenc_error_string;
+      return false;
+    }
+    BOOST_LOG(info) << "NvEnc: live bitrate reconfigured to " << bitrate_kbps << " kbps";
+    return true;
+  }
+
   void nvenc_base::destroy_encoder() {
+    has_saved_config = false;
     if (output_bitstream) {
       if (nvenc_failed(nvenc->nvEncDestroyBitstreamBuffer(encoder, output_bitstream))) {
         BOOST_LOG(error) << "NvEnc: NvEncDestroyBitstreamBuffer() failed: " << last_nvenc_error_string;
