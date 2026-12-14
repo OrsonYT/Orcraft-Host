@@ -107,6 +107,7 @@ list(PREPEND PLATFORM_LIBRARIES
         shlwapi
         synchronization.lib
         userenv
+        windowscodecs
         ws2_32
         wsock32
 )

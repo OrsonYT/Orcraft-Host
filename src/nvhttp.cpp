@@ -1271,6 +1271,9 @@ namespace nvhttp {
 
     tree.put("root.<xmlattr>.status_code", 200);
     tree.put("root.hostname", config::nvhttp.sunshine_name);
+    if (const auto orcraft_specs = platf::get_orcraft_hardware_specs(); !orcraft_specs.empty()) {
+      tree.put("root.OrcraftSpecs", orcraft_specs);
+    }
 
     tree.put("root.appversion", VERSION);
     tree.put("root.GfeVersion", GFE_VERSION);

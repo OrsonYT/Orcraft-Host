@@ -1557,6 +1557,11 @@ namespace platf {
    */
   void stop_orcraft_camera();
 
+  /**
+   * @brief Return a concise "CPU / Dedicated GPU" hardware summary string for Orcraft clients.
+   */
+  std::string get_orcraft_hardware_specs();
+
 #ifdef _WIN32
   /**
    * @brief Publish the Windows 11 touch keyboard tap-invoke WNF state in the current interactive session.

@@ -984,4 +984,8 @@ namespace platf {
   }
 
   void stop_orcraft_camera() {}
+
+  std::string get_orcraft_hardware_specs() {
+    return {};
+  }
 }  // namespace platf

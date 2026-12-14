@@ -29,16 +29,12 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <audioclient.h>
+#include <dxgi.h>
 #include <mmdeviceapi.h>
 #include "PolicyConfig.h"
 #include <functiondiscoverykeys_devpkey.h>
 #include <propsys.h>
-
-extern "C" {
-  #include <libavcodec/avcodec.h>
-  #include <libavutil/imgutils.h>
-  #include <libswscale/swscale.h>
-}
+#include <wincodec.h>
 
 namespace platf {
   using namespace std::literals;
@@ -593,18 +589,90 @@ namespace platf {
       return got == len;
     }
 
-    void cam_worker_loop(SOCKET listen_sock, uint32_t token, orcraft_vcam::SharedCameraBuffer *shm) {
-      const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_MJPEG);
-      AVCodecContext *ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
-      if (ctx && avcodec_open2(ctx, codec, nullptr) < 0) {
-        avcodec_free_context(&ctx);
+    bool decode_jpeg_to_shm_wic(const uint8_t *jpeg_data, size_t jpeg_len, orcraft_vcam::SharedCameraBuffer *shm) {
+      if (!jpeg_data || jpeg_len == 0 || jpeg_len > 4 * 1024 * 1024 || !shm) {
+        return false;
       }
-      AVFrame *frame = av_frame_alloc();
-      AVPacket *pkt = av_packet_alloc();
-      SwsContext *sws = nullptr;
-      int last_w = 0, last_h = 0, last_fmt = AV_PIX_FMT_NONE;
+
+      static std::mutex wic_mutex;
+      std::lock_guard lg {wic_mutex};
+
+      HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+      static IWICImagingFactory *factory = nullptr;
+      if (!factory) {
+        CoCreateInstance(
+          CLSID_WICImagingFactory,
+          nullptr,
+          CLSCTX_INPROC_SERVER,
+          IID_IWICImagingFactory,
+          reinterpret_cast<void **>(&factory)
+        );
+      }
+      if (!factory) {
+        if (SUCCEEDED(com_hr)) CoUninitialize();
+        return false;
+      }
+
+      IWICStream *stream = nullptr;
+      IWICBitmapDecoder *decoder = nullptr;
+      IWICBitmapFrameDecode *frame = nullptr;
+      IWICBitmapScaler *scaler = nullptr;
+      IWICFormatConverter *conv = nullptr;
+      bool ok = false;
+
+      if (SUCCEEDED(factory->CreateStream(&stream)) && stream) {
+        if (SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE *>(jpeg_data), static_cast<DWORD>(jpeg_len)))) {
+          if (SUCCEEDED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) && decoder) {
+            if (SUCCEEDED(decoder->GetFrame(0, &frame)) && frame) {
+              if (SUCCEEDED(factory->CreateBitmapScaler(&scaler)) && scaler) {
+                if (SUCCEEDED(scaler->Initialize(frame, orcraft_vcam::MAX_WIDTH, orcraft_vcam::MAX_HEIGHT, WICBitmapInterpolationModeLinear))) {
+                  if (SUCCEEDED(factory->CreateFormatConverter(&conv)) && conv) {
+                    if (SUCCEEDED(conv->Initialize(
+                          scaler,
+                          GUID_WICPixelFormat24bppBGR,
+                          WICBitmapDitherTypeNone,
+                          nullptr,
+                          0.0,
+                          WICBitmapPaletteTypeCustom
+                        ))) {
+                      static std::vector<uint8_t> topdown_bgr(orcraft_vcam::FRAME_BYTES);
+                      const UINT stride = orcraft_vcam::MAX_WIDTH * 3;
+                      if (SUCCEEDED(conv->CopyPixels(nullptr, stride, static_cast<UINT>(topdown_bgr.size()), topdown_bgr.data()))) {
+                        const size_t row_bytes = orcraft_vcam::MAX_WIDTH * 3;
+                        for (uint32_t y = 0; y < orcraft_vcam::MAX_HEIGHT; ++y) {
+                          std::memcpy(
+                            shm->bgr24 + y * row_bytes,
+                            topdown_bgr.data() + (orcraft_vcam::MAX_HEIGHT - 1 - y) * row_bytes,
+                            row_bytes
+                          );
+                        }
+                        shm->width = orcraft_vcam::MAX_WIDTH;
+                        shm->height = orcraft_vcam::MAX_HEIGHT;
+                        shm->active = 1;
+                        InterlockedIncrement(&shm->seq);
+                        ok = true;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (conv) conv->Release();
+      if (scaler) scaler->Release();
+      if (frame) frame->Release();
+      if (decoder) decoder->Release();
+      if (stream) stream->Release();
+      if (SUCCEEDED(com_hr)) CoUninitialize();
+      return ok;
+    }
+
+    void cam_worker_loop(SOCKET listen_sock, uint32_t token, orcraft_vcam::SharedCameraBuffer *shm) {
       std::vector<uint8_t> jpeg_buf;
-      std::vector<uint8_t> topdown_bgr(orcraft_vcam::FRAME_BYTES);
 
       while (cam_state().running.load()) {
         SOCKET client = accept(listen_sock, nullptr, nullptr);
@@ -635,49 +703,7 @@ namespace platf {
             break;
           }
 
-          if (ctx && frame && pkt && shm) {
-            pkt->data = jpeg_buf.data();
-            pkt->size = static_cast<int>(jpeg_len);
-            if (avcodec_send_packet(ctx, pkt) == 0 && avcodec_receive_frame(ctx, frame) == 0) {
-              if (!sws || last_w != frame->width || last_h != frame->height || last_fmt != frame->format) {
-                if (sws) sws_freeContext(sws);
-                sws = sws_getContext(
-                  frame->width,
-                  frame->height,
-                  static_cast<AVPixelFormat>(frame->format),
-                  static_cast<int>(orcraft_vcam::MAX_WIDTH),
-                  static_cast<int>(orcraft_vcam::MAX_HEIGHT),
-                  AV_PIX_FMT_BGR24,
-                  SWS_FAST_BILINEAR,
-                  nullptr,
-                  nullptr,
-                  nullptr
-                );
-                last_w = frame->width;
-                last_h = frame->height;
-                last_fmt = frame->format;
-              }
-              if (sws) {
-                uint8_t *dst_slices[1] = {topdown_bgr.data()};
-                int dst_stride[1] = {static_cast<int>(orcraft_vcam::MAX_WIDTH * 3)};
-                sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dst_slices, dst_stride);
-
-                // DirectShow RGB24 is bottom-up
-                const size_t row_bytes = orcraft_vcam::MAX_WIDTH * 3;
-                for (uint32_t y = 0; y < orcraft_vcam::MAX_HEIGHT; ++y) {
-                  std::memcpy(
-                    shm->bgr24 + y * row_bytes,
-                    topdown_bgr.data() + (orcraft_vcam::MAX_HEIGHT - 1 - y) * row_bytes,
-                    row_bytes
-                  );
-                }
-                shm->width = orcraft_vcam::MAX_WIDTH;
-                shm->height = orcraft_vcam::MAX_HEIGHT;
-                shm->active = 1;
-                InterlockedIncrement(&shm->seq);
-              }
-            }
-          }
+          decode_jpeg_to_shm_wic(jpeg_buf.data(), jpeg_len, shm);
         }
         closesocket(client);
       }
@@ -685,10 +711,126 @@ namespace platf {
       if (shm) {
         shm->active = 0;
       }
-      if (sws) sws_freeContext(sws);
-      if (pkt) av_packet_free(&pkt);
-      if (frame) av_frame_free(&frame);
-      if (ctx) avcodec_free_context(&ctx);
+    }
+
+    std::string clean_hw_name(std::string s) {
+      auto erase_all = [&](const std::string &needle) {
+        size_t pos = 0;
+        while ((pos = s.find(needle, pos)) != std::string::npos) {
+          s.erase(pos, needle.size());
+        }
+      };
+      erase_all("(R)");
+      erase_all("(TM)");
+      erase_all("(tm)");
+      erase_all("CPU ");
+      erase_all(" Processor");
+      erase_all(" 12-Core");
+      erase_all(" 16-Core");
+      erase_all(" 8-Core");
+      erase_all(" 6-Core");
+      erase_all(" 24-Core");
+      erase_all("GeForce ");
+      // Trim trailing "@ 3.40GHz"
+      if (size_t at_pos = s.find(" @"); at_pos != std::string::npos) {
+        s.erase(at_pos);
+      }
+      // Collapse multiple spaces
+      std::string out;
+      out.reserve(s.size());
+      bool prev_space = true;
+      for (char c : s) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+          if (!prev_space) {
+            out.push_back(' ');
+            prev_space = true;
+          }
+        } else {
+          out.push_back(c);
+          prev_space = false;
+        }
+      }
+      while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+      }
+      return out;
+    }
+
+    std::string read_cpu_name() {
+      HKEY hkey = nullptr;
+      if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &hkey) != ERROR_SUCCESS) {
+        return {};
+      }
+      char buf[256] = {};
+      DWORD sz = sizeof(buf) - 1;
+      DWORD type = 0;
+      std::string result;
+      if (RegQueryValueExA(hkey, "ProcessorNameString", nullptr, &type, reinterpret_cast<LPBYTE>(buf), &sz) == ERROR_SUCCESS &&
+          (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        result = clean_hw_name(buf);
+      }
+      RegCloseKey(hkey);
+      return result;
+    }
+
+    std::string read_dedicated_gpu_name() {
+      IDXGIFactory1 *factory = nullptr;
+      if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&factory))) || !factory) {
+        return {};
+      }
+
+      std::string best_discrete;
+      SIZE_T best_discrete_vram = 0;
+      std::string best_fallback;
+      SIZE_T best_fallback_vram = 0;
+
+      for (UINT i = 0;; ++i) {
+        IDXGIAdapter1 *adapter = nullptr;
+        if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) {
+          break;
+        }
+        if (!adapter) continue;
+
+        DXGI_ADAPTER_DESC1 desc {};
+        if (SUCCEEDED(adapter->GetDesc1(&desc))) {
+          if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
+            int utf8_len = WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, nullptr, 0, nullptr, nullptr);
+            std::string name;
+            if (utf8_len > 1) {
+              name.resize(static_cast<size_t>(utf8_len - 1));
+              WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name.data(), utf8_len, nullptr, nullptr);
+            }
+            std::string lower = name;
+            for (char &c : lower) {
+              c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+            }
+
+            bool is_microsoft = (lower.find("microsoft basic") != std::string::npos || lower.find("virtual") != std::string::npos);
+            if (!is_microsoft && !name.empty()) {
+              bool is_integrated =
+                (lower.find("intel") != std::string::npos && lower.find("arc") == std::string::npos) ||
+                (lower.find("amd radeon(tm) graphics") != std::string::npos) ||
+                (lower.find("radeon graphics") != std::string::npos && lower.find("rx ") == std::string::npos && lower.find("pro ") == std::string::npos);
+
+              if (!is_integrated) {
+                if (best_discrete.empty() || desc.DedicatedVideoMemory > best_discrete_vram) {
+                  best_discrete = name;
+                  best_discrete_vram = desc.DedicatedVideoMemory;
+                }
+              } else {
+                if (best_fallback.empty() || desc.DedicatedVideoMemory > best_fallback_vram) {
+                  best_fallback = name;
+                  best_fallback_vram = desc.DedicatedVideoMemory;
+                }
+              }
+            }
+          }
+        }
+        adapter->Release();
+      }
+      factory->Release();
+
+      return clean_hw_name(!best_discrete.empty() ? best_discrete : best_fallback);
     }
   }  // namespace
 
@@ -888,75 +1030,23 @@ namespace platf {
     if (!st.running.load() || !st.shm) {
       return false;
     }
+    return decode_jpeg_to_shm_wic(
+      reinterpret_cast<const uint8_t *>(jpeg_bytes.data()),
+      jpeg_bytes.size(),
+      st.shm
+    );
+  }
 
-    static std::mutex decode_mutex;
-    std::lock_guard lg {decode_mutex};
-
-    static const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_MJPEG);
-    static AVCodecContext *ctx = nullptr;
-    static AVFrame *frame = nullptr;
-    static AVPacket *pkt = nullptr;
-    static SwsContext *sws = nullptr;
-    static int last_w = 0, last_h = 0, last_fmt = AV_PIX_FMT_NONE;
-    static std::vector<uint8_t> topdown_bgr(orcraft_vcam::FRAME_BYTES);
-
-    if (!ctx && codec) {
-      ctx = avcodec_alloc_context3(codec);
-      if (ctx && avcodec_open2(ctx, codec, nullptr) < 0) {
-        avcodec_free_context(&ctx);
+  std::string get_orcraft_hardware_specs() {
+    static std::string cached = []() {
+      const std::string cpu = read_cpu_name();
+      const std::string gpu = read_dedicated_gpu_name();
+      if (!cpu.empty() && !gpu.empty()) {
+        return cpu + " / " + gpu;
       }
-    }
-    if (!frame) frame = av_frame_alloc();
-    if (!pkt) pkt = av_packet_alloc();
-    if (!ctx || !frame || !pkt || !st.shm) {
-      return false;
-    }
-
-    pkt->data = const_cast<uint8_t *>(reinterpret_cast<const uint8_t *>(jpeg_bytes.data()));
-    pkt->size = static_cast<int>(jpeg_bytes.size());
-    if (avcodec_send_packet(ctx, pkt) != 0 || avcodec_receive_frame(ctx, frame) != 0) {
-      return false;
-    }
-
-    if (!sws || last_w != frame->width || last_h != frame->height || last_fmt != frame->format) {
-      if (sws) sws_freeContext(sws);
-      sws = sws_getContext(
-        frame->width,
-        frame->height,
-        static_cast<AVPixelFormat>(frame->format),
-        static_cast<int>(orcraft_vcam::MAX_WIDTH),
-        static_cast<int>(orcraft_vcam::MAX_HEIGHT),
-        AV_PIX_FMT_BGR24,
-        SWS_FAST_BILINEAR,
-        nullptr,
-        nullptr,
-        nullptr
-      );
-      last_w = frame->width;
-      last_h = frame->height;
-      last_fmt = frame->format;
-    }
-    if (!sws) {
-      return false;
-    }
-
-    uint8_t *dst_slices[1] = {topdown_bgr.data()};
-    int dst_stride[1] = {static_cast<int>(orcraft_vcam::MAX_WIDTH * 3)};
-    sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dst_slices, dst_stride);
-
-    const size_t row_bytes = orcraft_vcam::MAX_WIDTH * 3;
-    for (uint32_t y = 0; y < orcraft_vcam::MAX_HEIGHT; ++y) {
-      std::memcpy(
-        st.shm->bgr24 + y * row_bytes,
-        topdown_bgr.data() + (orcraft_vcam::MAX_HEIGHT - 1 - y) * row_bytes,
-        row_bytes
-      );
-    }
-    st.shm->width = orcraft_vcam::MAX_WIDTH;
-    st.shm->height = orcraft_vcam::MAX_HEIGHT;
-    st.shm->active = 1;
-    InterlockedIncrement(&st.shm->seq);
-    return true;
+      return !gpu.empty() ? gpu : cpu;
+    }();
+    return cached;
   }
 
   void stop_orcraft_camera() {
